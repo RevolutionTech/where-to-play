@@ -159,7 +159,7 @@ export class BggClient {
 
   async addTag(bggId: number, tag: string) {
     await this.login();
-    await this.request(`${this.options.baseUrl}/api/tags`, {
+    await this.request(`${this.options.baseUrl}/api/tag`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ newtags: tag, objecttype: "thing", objectid: bggId }),
@@ -168,7 +168,7 @@ export class BggClient {
 
   async removeTag(bggId: number, tag: string) {
     await this.login();
-    const url = withParams(`${this.options.baseUrl}/api/tags`, {
+    const url = withParams(`${this.options.baseUrl}/api/tag`, {
       objecttype: "thing",
       objectid: String(bggId),
     });
@@ -178,7 +178,7 @@ export class BggClient {
     // BGG treats tags that differ only in case as the same tag.
     const pin = mytags.find((myTag) => myTag.rawtag.toLowerCase() === tag.toLowerCase());
     if (pin)
-      await this.request(`${this.options.baseUrl}/api/pins/${pin.pinid}`, { method: "DELETE" });
+      await this.request(`${this.options.baseUrl}/api/pin/${pin.pinid}`, { method: "DELETE" });
   }
 
   private async login() {

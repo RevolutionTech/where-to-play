@@ -83,18 +83,18 @@ const bggLoginBlocked: Route = (url) =>
     : undefined;
 
 const bggAddTag: Route = (url, init) =>
-  url.pathname === "/api/tags" && init.method === "POST" ? Response.json({}) : undefined;
+  url.pathname === "/api/tag" && init.method === "POST" ? Response.json({}) : undefined;
 
 /** BGG's answers for removing a tag: the tag lookup for one game, then the pin delete. */
 function bggRemoveTag(bggId: number, tag: string, pinId: number): Route {
   return (url, init) => {
     if (
-      url.pathname === "/api/tags" &&
+      url.pathname === "/api/tag" &&
       init.method === undefined &&
       url.searchParams.get("objectid") === String(bggId)
     )
       return Response.json({ mytags: [{ rawtag: tag, pinid: pinId }] });
-    if (url.pathname === `/api/pins/${pinId}` && init.method === "DELETE") return Response.json({});
+    if (url.pathname === `/api/pin/${pinId}` && init.method === "DELETE") return Response.json({});
     return undefined;
   };
 }
@@ -271,7 +271,7 @@ describe("importing a BGG collection", () => {
       .where(eq(gameNames.gameId, catan?.id ?? 0));
     expect(catanNames.map((row) => row.name).sort()).toEqual(["Catan", "Die Siedler von Catan"]);
 
-    const tagRequests = web.requests.filter((request) => request.url.pathname === "/api/tags");
+    const tagRequests = web.requests.filter((request) => request.url.pathname === "/api/tag");
     expect(tagRequests.map((request) => JSON.parse(request.body))).toEqual([
       { newtags: "Collection:-parlour", objecttype: "thing", objectid: expect.any(Number) },
       { newtags: "Collection:-parlour", objecttype: "thing", objectid: expect.any(Number) },
@@ -298,7 +298,7 @@ describe("importing a BGG collection", () => {
       bggCollection("parlour-bgg", [{ bggId: 13, name: "Catan" }]),
       bggLogin,
       (url, init) =>
-        url.pathname === "/api/tags" && init.method === undefined
+        url.pathname === "/api/tag" && init.method === undefined
           ? Response.json({
               mytags: [
                 { rawtag: "Collection:-other", pinid: 54 },
@@ -307,16 +307,16 @@ describe("importing a BGG collection", () => {
             })
           : undefined,
       (url, init) =>
-        url.pathname === "/api/pins/55" && init.method === "DELETE" ? Response.json({}) : undefined,
+        url.pathname === "/api/pin/55" && init.method === "DELETE" ? Response.json({}) : undefined,
     );
 
     const [report] = await importWith(web);
 
     expect(report).toMatchObject({ outcome: "imported", addedGameCount: 0, removedGameCount: 1 });
     expect(await gamesIn("parlour")).toEqual(["Catan"]);
-    const tagLookup = web.requests.find((request) => request.url.pathname === "/api/tags");
+    const tagLookup = web.requests.find((request) => request.url.pathname === "/api/tag");
     expect(tagLookup?.url.searchParams.get("objectid")).toBe("230802");
-    expect(web.requests.some((request) => request.url.pathname === "/api/pins/55")).toBe(true);
+    expect(web.requests.some((request) => request.url.pathname === "/api/pin/55")).toBe(true);
   });
 
   it("updates details of known games from the collection's stats, with no thing request", async () => {
@@ -943,8 +943,8 @@ describe("BGG tags", () => {
     });
     expect(tagRequests(web)).toEqual([
       "add 13",
-      "GET /api/tags?objecttype=thing&objectid=230802",
-      "DELETE /api/pins/55",
+      "GET /api/tag?objecttype=thing&objectid=230802",
+      "DELETE /api/pin/55",
     ]);
 
     const laterWeb = fakeWeb(bggLogin);
