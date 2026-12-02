@@ -26,17 +26,17 @@ function fakeBgg(tagsOnBgg: Record<number, string[]>) {
     const url = new URL(String(input));
     if (url.pathname === "/login/api/v1")
       return new Response(null, { status: 204, headers: { "Set-Cookie": "SessionID=abc" } });
-    if (url.pathname === "/api/tags" && init.method === "POST") {
+    if (url.pathname === "/api/tag" && init.method === "POST") {
       tagRequests.push(`add ${JSON.parse(String(init.body)).objectid}`);
       return Response.json({});
     }
-    if (url.pathname === "/api/tags") {
+    if (url.pathname === "/api/tag") {
       const bggId = Number(url.searchParams.get("objectid"));
       return Response.json({
         mytags: (tagsOnBgg[bggId] ?? []).map((rawtag) => ({ rawtag, pinid: bggId })),
       });
     }
-    if (url.pathname.startsWith("/api/pins/") && init.method === "DELETE") {
+    if (url.pathname.startsWith("/api/pin/") && init.method === "DELETE") {
       tagRequests.push(`remove ${url.pathname.split("/").pop()}`);
       return Response.json({});
     }
