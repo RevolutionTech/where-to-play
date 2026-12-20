@@ -15,7 +15,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db.execute(
-    sql`TRUNCATE ${bggTagRemovals}, ${collectionGames}, ${collections}, ${gameNames}, ${games} RESTART IDENTITY`,
+    sql`TRUNCATE ${bggTagRemovals}, ${collectionGames}, ${collections}, ${gameNames}, ${games} RESTART IDENTITY CASCADE`,
   );
 });
 
@@ -88,7 +88,7 @@ async function addTaggedGames(collectionId: number, bggIds: number[]) {
     if (!game) throw new Error("Could not add the game.");
     await db
       .insert(collectionGames)
-      .values({ collectionId, gameId: game.id, bggTaggedAt: new Date() });
+      .values({ collectionId, bggId: game.bggId, bggTaggedAt: new Date() });
   }
 }
 

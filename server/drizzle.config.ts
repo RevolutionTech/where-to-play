@@ -12,6 +12,6 @@ export default defineConfig({
   dialect: "postgresql",
   schema: "./src/db/schema.ts",
   out: "./drizzle",
-  schemaFilter: ["where_to_play"],
+  schemaFilter: ["where_to_play", "bgg"],
   dbCredentials: { url: process.env.DATABASE_URL },
 });

@@ -14,7 +14,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db.execute(
-    sql`TRUNCATE ${collectionGames}, ${collections}, ${gameNames}, ${games} RESTART IDENTITY`,
+    sql`TRUNCATE ${collectionGames}, ${collections}, ${gameNames}, ${games} RESTART IDENTITY CASCADE`,
   );
 });
 
@@ -134,7 +134,7 @@ async function addGame(values: typeof games.$inferInsert, ownedBy: { id: number 
   const [game] = await db.insert(games).values(values).returning();
   if (!game) throw new Error("Could not add the game.");
   for (const collection of ownedBy) {
-    await db.insert(collectionGames).values({ collectionId: collection.id, gameId: game.id });
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: game.bggId });
   }
   return game;
 }

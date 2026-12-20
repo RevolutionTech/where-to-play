@@ -2,9 +2,11 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  date,
   index,
   integer,
   jsonb,
+  pgPolicy,
   pgSchema,
   primaryKey,
   real,
@@ -12,6 +14,7 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
+import { authenticatedRole } from "drizzle-orm/supabase";
 
 // A separate schema keeps the app's tables apart from anything else in the database, and
 // Supabase does not expose non-public schemas through its REST API by default.
@@ -25,21 +28,41 @@ const timestamps = {
     .$onUpdate(() => new Date()),
 };
 
-export const games = whereToPlay.table("games", {
-  // Some games are not on BGG, so the BGG ID cannot be the primary key.
-  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-  bggId: integer("bgg_id").unique(),
-  name: text("name").notNull(),
-  yearPublished: smallint("year_published"),
-  description: text("description"),
-  minPlayers: smallint("min_players"),
-  maxPlayers: smallint("max_players"),
-  minPlaytimeMinutes: integer("min_playtime_minutes"),
-  maxPlaytimeMinutes: integer("max_playtime_minutes"),
-  bggRating: real("bgg_rating"),
-  bggRank: integer("bgg_rank"),
-  ...timestamps,
-});
+// The "bgg" schema holds data about BoardGameGeek games. This app owns it and the sync that
+// writes it. Another app, bg-shortlist, reads it. See docs/decisions/0011-shared-bgg-schema.md.
+export const bgg = pgSchema("bgg");
+
+/** Other apps read `bgg` as the `authenticated` role. They can read each table and write none. */
+function readableByAuthenticated(tableName: string) {
+  return pgPolicy(`${tableName}_select_authenticated`, {
+    for: "select",
+    to: authenticatedRole,
+    using: sql`true`,
+  });
+}
+
+export const gameType = bgg.enum("game_type", ["base_game", "expansion"]);
+
+export const games = bgg.table(
+  "games",
+  {
+    bggId: integer("bgg_id").primaryKey(),
+    name: text("name").notNull(),
+    yearPublished: smallint("year_published"),
+    description: text("description"),
+    minPlayers: smallint("min_players"),
+    maxPlayers: smallint("max_players"),
+    minPlaytimeMinutes: integer("min_playtime_minutes"),
+    maxPlaytimeMinutes: integer("max_playtime_minutes"),
+    bggRating: real("bgg_rating"),
+    bggRank: integer("bgg_rank"),
+    type: gameType("type"),
+    weight: real("weight"),
+    imageUrl: text("image_url"),
+    ...timestamps,
+  },
+  () => [readableByAuthenticated("games")],
+);
 
 /**
  * The rule that decides which names count as the same name. Importers must compare names with
@@ -52,13 +75,12 @@ export function normalizeGameName(name: SQL) {
   return sql`btrim(regexp_replace(regexp_replace(lower(${name}), '[''‘’]', '', 'g'), '[^[:alnum:]]+', ' ', 'g'))`;
 }
 
-export const gameNames = whereToPlay.table(
+export const gameNames = bgg.table(
   "game_names",
   {
-    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-    gameId: bigint("game_id", { mode: "number" })
+    bggId: integer("bgg_id")
       .notNull()
-      .references(() => games.id, { onDelete: "cascade" }),
+      .references(() => games.bggId, { onDelete: "cascade" }),
     name: text("name").notNull(),
     // Unique, so that an importer resolves each name in a source to exactly one game.
     nameNormalized: text("name_normalized")
@@ -73,8 +95,170 @@ export const gameNames = whereToPlay.table(
       // search_path.
       sql`${table.nameNormalized} extensions.gin_trgm_ops`,
     ),
-    index("game_names_game_id_idx").on(table.gameId),
+    index("game_names_bgg_id_idx").on(table.bggId),
+    readableByAuthenticated("game_names"),
   ],
+);
+
+export const mechanics = bgg.table(
+  "mechanics",
+  {
+    // The BGG ID of the mechanic.
+    id: integer("id").primaryKey(),
+    name: text("name").notNull(),
+  },
+  () => [readableByAuthenticated("mechanics")],
+);
+
+export const gameMechanics = bgg.table(
+  "game_mechanics",
+  {
+    bggId: integer("bgg_id")
+      .notNull()
+      .references(() => games.bggId, { onDelete: "cascade" }),
+    mechanicId: integer("mechanic_id")
+      .notNull()
+      .references(() => mechanics.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.bggId, table.mechanicId] }),
+    readableByAuthenticated("game_mechanics"),
+  ],
+);
+
+export const families = bgg.table(
+  "families",
+  {
+    // The BGG ID of the family.
+    id: integer("id").primaryKey(),
+    name: text("name").notNull(),
+  },
+  () => [readableByAuthenticated("families")],
+);
+
+export const gameFamilies = bgg.table(
+  "game_families",
+  {
+    bggId: integer("bgg_id")
+      .notNull()
+      .references(() => games.bggId, { onDelete: "cascade" }),
+    familyId: integer("family_id")
+      .notNull()
+      .references(() => families.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.bggId, table.familyId] }),
+    readableByAuthenticated("game_families"),
+  ],
+);
+
+export const playerCountVotes = bgg.table(
+  "player_count_votes",
+  {
+    bggId: integer("bgg_id")
+      .notNull()
+      .references(() => games.bggId, { onDelete: "cascade" }),
+    playerCount: smallint("player_count").notNull(),
+    // True for the vote on "this number of players or more".
+    isPlus: boolean("is_plus").notNull().default(false),
+    bestVotes: integer("best_votes").notNull().default(0),
+    recommendedVotes: integer("recommended_votes").notNull().default(0),
+    notRecommendedVotes: integer("not_recommended_votes").notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.bggId, table.playerCount, table.isPlus] }),
+    readableByAuthenticated("player_count_votes"),
+  ],
+);
+
+export const users = bgg.table(
+  "users",
+  {
+    username: text("username").primaryKey(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }),
+  },
+  () => [readableByAuthenticated("users")],
+);
+
+export const collectionItems = bgg.table(
+  "collection_items",
+  {
+    // The "collid" of the item in the BGG collection.
+    collectionItemId: bigint("collection_item_id", { mode: "number" }).primaryKey(),
+    username: text("username")
+      .notNull()
+      .references(() => users.username, { onDelete: "cascade" }),
+    bggId: integer("bgg_id")
+      .notNull()
+      .references(() => games.bggId, { onDelete: "cascade" }),
+    own: boolean("own").notNull().default(false),
+    prevOwned: boolean("prev_owned").notNull().default(false),
+    forTrade: boolean("for_trade").notNull().default(false),
+    want: boolean("want").notNull().default(false),
+    wantToPlay: boolean("want_to_play").notNull().default(false),
+    wantToBuy: boolean("want_to_buy").notNull().default(false),
+    wishlist: boolean("wishlist").notNull().default(false),
+    preordered: boolean("preordered").notNull().default(false),
+    userRating: real("user_rating"),
+    inventoryLocation: text("inventory_location"),
+    acquisitionDate: date("acquisition_date"),
+  },
+  (table) => [
+    index("collection_items_username_idx").on(table.username),
+    index("collection_items_bgg_id_idx").on(table.bggId),
+    readableByAuthenticated("collection_items"),
+  ],
+);
+
+export const plays = bgg.table(
+  "plays",
+  {
+    playId: bigint("play_id", { mode: "number" }).primaryKey(),
+    username: text("username")
+      .notNull()
+      .references(() => users.username, { onDelete: "cascade" }),
+    bggId: integer("bgg_id")
+      .notNull()
+      .references(() => games.bggId, { onDelete: "cascade" }),
+    playedOn: date("played_on"),
+    quantity: integer("quantity").notNull().default(1),
+    location: text("location"),
+  },
+  (table) => [
+    index("plays_username_idx").on(table.username),
+    index("plays_bgg_id_idx").on(table.bggId),
+    readableByAuthenticated("plays"),
+  ],
+);
+
+export const gameTags = bgg.table(
+  "game_tags",
+  {
+    username: text("username")
+      .notNull()
+      .references(() => users.username, { onDelete: "cascade" }),
+    bggId: integer("bgg_id")
+      .notNull()
+      .references(() => games.bggId, { onDelete: "cascade" }),
+    tag: text("tag").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.username, table.bggId, table.tag] }),
+    readableByAuthenticated("game_tags"),
+  ],
+);
+
+export const syncRuns = bgg.table(
+  "sync_runs",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    job: text("job").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    status: text("status").notNull(),
+    error: text("error"),
+  },
+  () => [readableByAuthenticated("sync_runs")],
 );
 
 export const collectionKind = whereToPlay.enum("collection_kind", [
@@ -150,15 +334,15 @@ export const collectionGames = whereToPlay.table(
     collectionId: bigint("collection_id", { mode: "number" })
       .notNull()
       .references(() => collections.id, { onDelete: "cascade" }),
-    gameId: bigint("game_id", { mode: "number" })
+    bggId: integer("bgg_id")
       .notNull()
-      .references(() => games.id, { onDelete: "cascade" }),
+      .references(() => games.bggId, { onDelete: "cascade" }),
     // Null until BGG confirms the collection's tag on the game. Each tag sync tries the nulls again.
     bggTaggedAt: timestamp("bgg_tagged_at", { withTimezone: true }),
   },
   (table) => [
-    primaryKey({ columns: [table.collectionId, table.gameId] }),
-    index("collection_games_game_id_idx").on(table.gameId),
+    primaryKey({ columns: [table.collectionId, table.bggId] }),
+    index("collection_games_bgg_id_idx").on(table.bggId),
   ],
 );
 

@@ -72,7 +72,7 @@ export async function applyNameDecisions(
 async function applyDecision(
   db: DatabaseOrTransaction,
   decision: NameDecision,
-  knownBggIds: Set<number | null>,
+  knownBggIds: Set<number>,
   thingByBggId: Map<number, { isAccessory: boolean }>,
 ): Promise<DecisionResult> {
   const { name } = decision;
@@ -100,18 +100,18 @@ async function applyDecision(
   }
 
   const [game] = await db
-    .select({ id: games.id, name: games.name })
+    .select({ bggId: games.bggId, name: games.name })
     .from(games)
     .where(eq(games.bggId, decision.bggId));
   if (!game) return { name, outcome: "skipped", detail: `No game ${decision.bggId}.` };
 
-  await db.insert(gameNames).values({ gameId: game.id, name }).onConflictDoNothing();
+  await db.insert(gameNames).values({ bggId: game.bggId, name }).onConflictDoNothing();
   const [owner] = await db
-    .select({ gameId: gameNames.gameId, game: games.name })
+    .select({ bggId: gameNames.bggId, game: games.name })
     .from(gameNames)
-    .innerJoin(games, eq(games.id, gameNames.gameId))
+    .innerJoin(games, eq(games.bggId, gameNames.bggId))
     .where(sql`${gameNames.nameNormalized} = ${normalizeGameName(sql`${name}`)}`);
-  if (owner && owner.gameId !== game.id) {
+  if (owner && owner.bggId !== game.bggId) {
     return { name, outcome: "skipped", detail: `The name already belongs to ${owner.game}.` };
   }
 

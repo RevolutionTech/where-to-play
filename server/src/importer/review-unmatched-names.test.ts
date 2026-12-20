@@ -14,7 +14,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db.execute(
-    sql`TRUNCATE ${collectionGames}, ${collections}, ${gameNames}, ${games}, ${unmatchedNames} RESTART IDENTITY`,
+    sql`TRUNCATE ${collectionGames}, ${collections}, ${gameNames}, ${games}, ${unmatchedNames} RESTART IDENTITY CASCADE`,
   );
 });
 
@@ -50,7 +50,7 @@ function fakeBgg(items: { bggId: number; name: string; type?: string }[]) {
 async function addGame(name: string, bggId: number) {
   const [game] = await db.insert(games).values({ name, bggId }).returning();
   if (!game) throw new Error("Could not add the game.");
-  await db.insert(gameNames).values({ gameId: game.id, name });
+  await db.insert(gameNames).values({ bggId: game.bggId, name });
   return game;
 }
 
@@ -58,8 +58,7 @@ async function namesOf(bggId: number) {
   const rows = await db
     .select({ name: gameNames.name })
     .from(gameNames)
-    .innerJoin(games, eq(games.id, gameNames.gameId))
-    .where(eq(games.bggId, bggId))
+    .where(eq(gameNames.bggId, bggId))
     .orderBy(asc(gameNames.name));
   return rows.map((row) => row.name);
 }
