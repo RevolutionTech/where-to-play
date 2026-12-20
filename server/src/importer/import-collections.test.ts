@@ -23,7 +23,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db.execute(
-    sql`TRUNCATE ${bggTagRemovals}, ${collectionGames}, ${collections}, ${gameNames}, ${games}, ${unmatchedNames} RESTART IDENTITY`,
+    sql`TRUNCATE ${bggTagRemovals}, ${collectionGames}, ${collections}, ${gameNames}, ${games}, ${unmatchedNames} RESTART IDENTITY CASCADE`,
   );
 });
 
@@ -151,6 +151,8 @@ type FakeThing = {
   alternateNames?: string[];
   minPlayers?: number;
   isAccessory?: boolean;
+  isExpansion?: boolean;
+  imageUrl?: string;
 };
 
 function bggThings(...things: FakeThing[]): Route {
@@ -161,9 +163,10 @@ function bggThings(...things: FakeThing[]): Route {
       .filter((thing) => ids.includes(thing.bggId))
       .map(
         (thing) => `
-          <item type="${thing.isAccessory ? "boardgameaccessory" : "boardgame"}" id="${thing.bggId}">
+          <item type="${thing.isAccessory ? "boardgameaccessory" : thing.isExpansion ? "boardgameexpansion" : "boardgame"}" id="${thing.bggId}">
             <name type="primary" sortindex="1" value="${thing.name}"/>
             ${(thing.alternateNames ?? []).map((name) => `<name type="alternate" sortindex="1" value="${name}"/>`).join("")}
+            ${thing.imageUrl ? `<image>${thing.imageUrl}</image>` : ""}
             <description>A game about &amp;quot;${thing.name}&amp;quot;.</description>
             <yearpublished value="2000"/>
             <minplayers value="${thing.minPlayers ?? 2}"/>
@@ -211,12 +214,12 @@ async function addCollection<Kind extends keyof SourceConfigByKind>(
   return collection;
 }
 
-async function addGame(name: string, bggId: number | null, otherNames: string[] = []) {
+async function addGame(name: string, bggId: number, otherNames: string[] = []) {
   const [game] = await db.insert(games).values({ name, bggId }).returning();
   if (!game) throw new Error("Could not add the game.");
   await db
     .insert(gameNames)
-    .values([name, ...otherNames].map((n) => ({ gameId: game.id, name: n })));
+    .values([name, ...otherNames].map((n) => ({ bggId: game.bggId, name: n })));
   return game;
 }
 
@@ -224,7 +227,7 @@ async function gamesIn(slug: string) {
   const rows = await db
     .select({ name: games.name })
     .from(collectionGames)
-    .innerJoin(games, eq(games.id, collectionGames.gameId))
+    .innerJoin(games, eq(games.bggId, collectionGames.bggId))
     .innerJoin(collections, eq(collections.id, collectionGames.collectionId))
     .where(eq(collections.slug, slug))
     .orderBy(asc(games.name));
@@ -247,7 +250,13 @@ describe("importing a BGG collection", () => {
         { bggId: 822, name: "Carcassonne" },
       ]),
       bggThings(
-        { bggId: 13, name: "Catan", alternateNames: ["Die Siedler von Catan"], minPlayers: 3 },
+        {
+          bggId: 13,
+          name: "Catan",
+          alternateNames: ["Die Siedler von Catan"],
+          minPlayers: 3,
+          imageUrl: "https://images.example/catan.jpg",
+        },
         { bggId: 822, name: "Carcassonne" },
       ),
       bggLogin,
@@ -261,6 +270,8 @@ describe("importing a BGG collection", () => {
     const [catan] = await db.select().from(games).where(eq(games.bggId, 13));
     expect(catan).toMatchObject({
       description: 'A game about "Catan".',
+      type: "base_game",
+      imageUrl: "https://images.example/catan.jpg",
       minPlayers: 3,
       bggRating: 7.5,
       bggRank: 100,
@@ -268,7 +279,7 @@ describe("importing a BGG collection", () => {
     const catanNames = await db
       .select({ name: gameNames.name })
       .from(gameNames)
-      .where(eq(gameNames.gameId, catan?.id ?? 0));
+      .where(eq(gameNames.bggId, 13));
     expect(catanNames.map((row) => row.name).sort()).toEqual(["Catan", "Die Siedler von Catan"]);
 
     const tagRequests = web.requests.filter((request) => request.url.pathname === "/api/tag");
@@ -284,6 +295,30 @@ describe("importing a BGG collection", () => {
     );
   });
 
+  it("saves an expansion as an expansion, with its image", async () => {
+    await addCollection("parlour", "bgg_collection", { username: "parlour-bgg" });
+    const web = fakeWeb(
+      bggCollection("parlour-bgg", [{ bggId: 926, name: "Catan: Seafarers" }]),
+      bggThings({
+        bggId: 926,
+        name: "Catan: Seafarers",
+        isExpansion: true,
+        imageUrl: "https://images.example/seafarers.jpg",
+      }),
+      bggLogin,
+      bggAddTag,
+    );
+
+    await importWith(web);
+
+    const [seafarers] = await db.select().from(games).where(eq(games.bggId, 926));
+    expect(seafarers).toMatchObject({
+      type: "expansion",
+      imageUrl: "https://images.example/seafarers.jpg",
+    });
+    expect(await gamesIn("parlour")).toEqual(["Catan: Seafarers"]);
+  });
+
   it("removes a game that left the source, and removes its BGG tag", async () => {
     const collection = await addCollection("parlour", "bgg_collection", {
       username: "parlour-bgg",
@@ -291,8 +326,8 @@ describe("importing a BGG collection", () => {
     const catan = await addGame("Catan", 13);
     const azul = await addGame("Azul", 230802);
     await db.insert(collectionGames).values([
-      { collectionId: collection.id, gameId: catan.id, bggTaggedAt: new Date() },
-      { collectionId: collection.id, gameId: azul.id, bggTaggedAt: new Date() },
+      { collectionId: collection.id, bggId: catan.bggId, bggTaggedAt: new Date() },
+      { collectionId: collection.id, bggId: azul.bggId, bggTaggedAt: new Date() },
     ]);
     const web = fakeWeb(
       bggCollection("parlour-bgg", [{ bggId: 13, name: "Catan" }]),
@@ -331,7 +366,7 @@ describe("importing a BGG collection", () => {
     const [report] = await importWith(web);
 
     expect(report).toMatchObject({ outcome: "imported", refreshedGameCount: 1 });
-    const [refreshed] = await db.select().from(games).where(eq(games.id, catan.id));
+    const [refreshed] = await db.select().from(games).where(eq(games.bggId, catan.bggId));
     expect(refreshed).toMatchObject({
       name: "Catan",
       yearPublished: 1995,
@@ -445,7 +480,7 @@ describe("importing a Google Sheet", () => {
       url: "https://docs.google.com/spreadsheets/d/sheet-1/edit",
     });
     await db.insert(unmatchedNames).values({ name: "Mystery Game" });
-    await addGame("Mystery Game Deluxe", null, ["Mystery Game"]);
+    await addGame("Mystery Game Deluxe", 900001, ["Mystery Game"]);
 
     await importWith(fakeWeb(googleSheet("sheet-1", [["Game"], ["Mystery Game"]]), bggLogin));
 
@@ -643,7 +678,7 @@ describe("importing a Cardboard Connect library", () => {
       instanceId: "inst-1",
     });
     const azul = await addGame("Azul", 230802);
-    await db.insert(collectionGames).values({ collectionId: collection.id, gameId: azul.id });
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
     const web = fakeWeb(cardboardConnect("other-instance", []));
 
     const [report] = await importWith(web);
@@ -735,7 +770,7 @@ describe("importing an Airtable shared page", () => {
       url: "https://airtable.com/appBase1/shrPage1",
     });
     const azul = await addGame("Azul", 230802);
-    await db.insert(collectionGames).values({ collectionId: collection.id, gameId: azul.id });
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
     const web = fakeWeb((url) =>
       url.hostname === "airtable.com" ? new Response("<html>Sign in</html>") : undefined,
     );
@@ -836,7 +871,7 @@ describe("importing a JSON API", () => {
       namePath: "title",
     });
     const azul = await addGame("Azul", 230802);
-    await db.insert(collectionGames).values({ collectionId: collection.id, gameId: azul.id });
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
     const web = fakeWeb(jsonApi("https://library.example/api/catalog", { items: [] }));
 
     const [report] = await importWith(web);
@@ -888,7 +923,7 @@ describe("importing a CSV file", () => {
       nameColumn: "Game",
     });
     const azul = await addGame("Azul", 230802);
-    await db.insert(collectionGames).values({ collectionId: collection.id, gameId: azul.id });
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
     const web = fakeWeb(csvFile("https://sheets.example/pub?output=csv", "Title\nAzul\n"));
 
     const [report] = await importWith(web);
@@ -919,14 +954,16 @@ describe("reporting a failed source", () => {
 });
 
 describe("protecting collections from broken sources", () => {
+  let nextBggId = 900_000;
+
   async function addCollectionWithGames(slug: string, pageUrl: string, gameCount: number) {
     const collection = await addCollection(slug, "web_page", {
       url: pageUrl,
       scraperRules: [{ element: "li" }],
     });
     for (let index = 1; index <= gameCount; index++) {
-      const game = await addGame(`${slug} game ${index}`, null);
-      await db.insert(collectionGames).values({ collectionId: collection.id, gameId: game.id });
+      const game = await addGame(`${slug} game ${index}`, nextBggId++);
+      await db.insert(collectionGames).values({ collectionId: collection.id, bggId: game.bggId });
     }
   }
 
@@ -1061,7 +1098,7 @@ describe("BGG tags", () => {
     const azul = await addGame("Azul", 230802);
     await db
       .insert(collectionGames)
-      .values({ collectionId: collection.id, gameId: azul.id, bggTaggedAt: new Date() });
+      .values({ collectionId: collection.id, bggId: azul.bggId, bggTaggedAt: new Date() });
     await importWith(
       fakeWeb(bggCollection("parlour-bgg", [{ bggId: 13, name: "Catan" }]), bggLoginBlocked),
     );
@@ -1119,8 +1156,8 @@ describe("BGG tags", () => {
     const catan = await addGame("Catan", 13);
     const azul = await addGame("Azul", 230802);
     await db.insert(collectionGames).values([
-      { collectionId: collection.id, gameId: catan.id, bggTaggedAt: new Date() },
-      { collectionId: collection.id, gameId: azul.id, bggTaggedAt: new Date() },
+      { collectionId: collection.id, bggId: catan.bggId, bggTaggedAt: new Date() },
+      { collectionId: collection.id, bggId: azul.bggId, bggTaggedAt: new Date() },
     ]);
     await importWith(fakeWeb(bggCollection("parlour-bgg", [{ bggId: 13, name: "Catan" }])), {
       skipTags: true,

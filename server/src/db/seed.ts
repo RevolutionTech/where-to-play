@@ -4,8 +4,8 @@ import { collectionGames, collections, gameNames, games } from "./schema";
 
 type SampleGame = {
   name: string;
-  bggId: number | null;
-  yearPublished: number | null;
+  bggId: number;
+  yearPublished: number;
   otherNames: string[];
 };
 
@@ -20,8 +20,6 @@ const sampleGames: SampleGame[] = [
   { name: "Terraforming Mars", bggId: 167791, yearPublished: 2016, otherNames: ["TFM"] },
   { name: "Azul", bggId: 230802, yearPublished: 2017, otherNames: [] },
   { name: "Wingspan", bggId: 266192, yearPublished: 2019, otherNames: [] },
-  // A game that is not on BGG.
-  { name: "Cafe House Trivia", bggId: null, yearPublished: null, otherNames: [] },
 ];
 
 type SampleCollection = typeof collections.$inferInsert & { gameNames: string[] };
@@ -78,33 +76,34 @@ const sampleCollections: SampleCollection[] = [
         { element: "div", attributes: { class: "menu-item-option" } },
       ],
     },
-    gameNames: ["Wingspan", "Azul", "Splendor", "Cafe House Trivia"],
+    gameNames: ["Wingspan", "Azul", "Splendor"],
   },
 ];
 
-/** Replaces all data in the where_to_play schema with a small set of sample data. */
+/** Replaces all data in the where_to_play schema and all game data in the bgg schema with a small set of sample data. */
 export async function seedDatabase(db: Database) {
   await db.transaction(async (tx) => {
+    // CASCADE also empties the other tables in "bgg" that refer to games.
     await tx.execute(
-      sql`TRUNCATE ${collectionGames}, ${collections}, ${gameNames}, ${games} RESTART IDENTITY`,
+      sql`TRUNCATE ${collectionGames}, ${collections}, ${gameNames}, ${games} RESTART IDENTITY CASCADE`,
     );
 
-    const insertedGames = await tx
+    await tx
       .insert(games)
-      .values(sampleGames.map(({ name, bggId, yearPublished }) => ({ name, bggId, yearPublished })))
-      .returning({ id: games.id, name: games.name });
-    const gameIdByName = new Map(insertedGames.map((game) => [game.name, game.id]));
-    const gameIdFor = (name: string) => {
-      const gameId = gameIdByName.get(name);
-      if (gameId === undefined) throw new Error(`Seed data has no game named "${name}".`);
-      return gameId;
+      .values(
+        sampleGames.map(({ name, bggId, yearPublished }) => ({ name, bggId, yearPublished })),
+      );
+    const bggIdFor = (name: string) => {
+      const game = sampleGames.find((sampleGame) => sampleGame.name === name);
+      if (!game) throw new Error(`Seed data has no game named "${name}".`);
+      return game.bggId;
     };
 
     await tx
       .insert(gameNames)
       .values(
         sampleGames.flatMap((game) =>
-          [game.name, ...game.otherNames].map((name) => ({ gameId: gameIdFor(game.name), name })),
+          [game.name, ...game.otherNames].map((name) => ({ bggId: game.bggId, name })),
         ),
       );
 
@@ -117,7 +116,7 @@ export async function seedDatabase(db: Database) {
       await tx.insert(collectionGames).values(
         namesInCollection.map((name) => ({
           collectionId: insertedCollection.id,
-          gameId: gameIdFor(name),
+          bggId: bggIdFor(name),
         })),
       );
     }

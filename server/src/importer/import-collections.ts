@@ -98,7 +98,7 @@ async function importCollection(
   const sourceBggIds = sourceGames.flatMap((game) => (game.bggId === null ? [] : [game.bggId]));
 
   const namesToSearch = (await lookUpNames(db, sourceNames))
-    .filter((match) => match.gameId === null && !match.ignored)
+    .filter((match) => match.bggId === null && !match.ignored)
     .map((match) => match.name);
   const bggIdBySearchedName = new Map<string, number>();
   for (const name of namesToSearch) {
@@ -107,7 +107,7 @@ async function importCollection(
   }
 
   const wantedBggIds = [...new Set([...sourceBggIds, ...bggIdBySearchedName.values()])];
-  const knownBggIds = new Set((await gameIdsByBggId(db, wantedBggIds)).keys());
+  const knownBggIds = await storedBggIds(db, wantedBggIds);
   const fetchedThings = await context.bgg.fetchThings(
     wantedBggIds.filter((bggId) => !knownBggIds.has(bggId)),
   );
@@ -128,11 +128,10 @@ async function importCollection(
         ),
       );
 
-      const gameIdByBggId = await gameIdsByBggId(db, wantedBggIds);
-      const searchedNames = [...bggIdBySearchedName].flatMap(([name, bggId]) => {
-        const gameId = gameIdByBggId.get(bggId);
-        return gameId === undefined ? [] : [{ gameId, name }];
-      });
+      const storedIds = await storedBggIds(db, wantedBggIds);
+      const searchedNames = [...bggIdBySearchedName].flatMap(([name, bggId]) =>
+        storedIds.has(bggId) ? [{ bggId, name }] : [],
+      );
       // The next run then finds the name in the database, with no BGG search.
       if (searchedNames.length > 0) {
         await db.insert(gameNames).values(searchedNames).onConflictDoNothing();
@@ -140,7 +139,7 @@ async function importCollection(
 
       const nameMatches = await lookUpNames(db, sourceNames);
       report.unmatchedNames = nameMatches
-        .filter((match) => match.gameId === null && !match.ignored)
+        .filter((match) => match.bggId === null && !match.ignored)
         .map((match) => match.name);
       if (report.unmatchedNames.length > 0) {
         await db
@@ -151,41 +150,46 @@ async function importCollection(
       await deleteResolvedUnmatchedNames(db);
 
       report.unknownBggIds = sourceBggIds.filter(
-        (bggId) => !gameIdByBggId.has(bggId) && !accessoryBggIds.has(bggId),
+        (bggId) => !storedIds.has(bggId) && !accessoryBggIds.has(bggId),
       );
-      const wantedGameIds = new Set([
-        ...nameMatches.flatMap((match) => (match.gameId === null ? [] : [match.gameId])),
-        ...sourceBggIds.flatMap((bggId) => gameIdByBggId.get(bggId) ?? []),
+      const collectionBggIdsToKeep = new Set([
+        ...nameMatches.flatMap((match) => (match.bggId === null ? [] : [match.bggId])),
+        ...sourceBggIds.filter((bggId) => storedIds.has(bggId)),
       ]);
-      const currentGameIds = new Set(
+      const currentBggIds = new Set(
         (
           await db
-            .select({ gameId: collectionGames.gameId })
+            .select({ bggId: collectionGames.bggId })
             .from(collectionGames)
             .where(eq(collectionGames.collectionId, collection.id))
-        ).map((row) => row.gameId),
+        ).map((row) => row.bggId),
       );
-      checkSourceIsTrusted(wantedGameIds.size, currentGameIds.size, options.force ?? false);
+      checkSourceIsTrusted(collectionBggIdsToKeep.size, currentBggIds.size, options.force ?? false);
 
-      const addedGameIds = [...wantedGameIds].filter((gameId) => !currentGameIds.has(gameId));
-      const removedGameIds = [...currentGameIds].filter((gameId) => !wantedGameIds.has(gameId));
-      report.addedGameCount = addedGameIds.length;
-      report.removedGameCount = removedGameIds.length;
-      if (addedGameIds.length > 0) {
+      const addedBggIds = [...collectionBggIdsToKeep].filter((bggId) => !currentBggIds.has(bggId));
+      const removedBggIds = [...currentBggIds].filter(
+        (bggId) => !collectionBggIdsToKeep.has(bggId),
+      );
+      report.addedGameCount = addedBggIds.length;
+      report.removedGameCount = removedBggIds.length;
+      if (addedBggIds.length > 0) {
         await db
           .insert(collectionGames)
-          .values(addedGameIds.map((gameId) => ({ collectionId: collection.id, gameId })));
+          .values(addedBggIds.map((bggId) => ({ collectionId: collection.id, bggId })));
       }
-      if (removedGameIds.length > 0) {
+      if (removedBggIds.length > 0) {
         await db
           .delete(collectionGames)
           .where(
-            sql`${collectionGames.collectionId} = ${collection.id} AND ${inArray(collectionGames.gameId, removedGameIds)}`,
+            and(
+              eq(collectionGames.collectionId, collection.id),
+              inArray(collectionGames.bggId, removedBggIds),
+            ),
           );
       }
 
       if (collection.bggTag) {
-        await recordTagRemovals(db, collection.bggTag, removedGameIds, addedGameIds);
+        await recordTagRemovals(db, collection.bggTag, removedBggIds, addedBggIds);
       }
       if (options.dryRun) db.rollback();
     });
@@ -207,17 +211,15 @@ async function importCollection(
 async function recordTagRemovals(
   db: DatabaseOrTransaction,
   bggTag: string,
-  removedGameIds: number[],
-  addedGameIds: number[],
+  removedBggIds: number[],
+  addedBggIds: number[],
 ) {
-  const removedBggIds = await bggIdsOf(db, removedGameIds);
   if (removedBggIds.length > 0) {
     await db
       .insert(bggTagRemovals)
       .values(removedBggIds.map((bggId) => ({ bggTag, bggId })))
       .onConflictDoNothing();
   }
-  const addedBggIds = await bggIdsOf(db, addedGameIds);
   if (addedBggIds.length > 0) {
     await db
       .delete(bggTagRemovals)
@@ -252,40 +254,28 @@ function checkSourceIsTrusted(wantedCount: number, currentCount: number, force: 
   }
 }
 
-type NameMatch = { name: string; gameId: number | null; ignored: boolean };
+type NameMatch = { name: string; bggId: number | null; ignored: boolean };
 
 async function lookUpNames(db: DatabaseOrTransaction, names: string[]): Promise<NameMatch[]> {
   if (names.length === 0) return [];
   const normalizedInput = normalizeGameName(sql`input.name`);
-  const rows = await db.execute<{ name: string; game_id: string | null; ignored: boolean }>(sql`
-    SELECT input.name, game_names.game_id, coalesce(unmatched_names.status = 'ignored', false) AS ignored
+  const rows = await db.execute<{ name: string; bgg_id: number | null; ignored: boolean }>(sql`
+    SELECT input.name, game_names.bgg_id, coalesce(unmatched_names.status = 'ignored', false) AS ignored
     FROM json_array_elements_text(${JSON.stringify(names)}::json) AS input(name)
-    LEFT JOIN where_to_play.game_names ON game_names.name_normalized = ${normalizedInput}
+    LEFT JOIN bgg.game_names ON game_names.name_normalized = ${normalizedInput}
     LEFT JOIN where_to_play.unmatched_names ON unmatched_names.name_normalized = ${normalizedInput}
   `);
-  return rows.map((row) => ({
-    name: row.name,
-    gameId: row.game_id === null ? null : Number(row.game_id),
-    ignored: row.ignored,
-  }));
+  return rows.map((row) => ({ name: row.name, bggId: row.bgg_id, ignored: row.ignored }));
 }
 
-async function gameIdsByBggId(db: DatabaseOrTransaction, bggIds: number[]) {
-  if (bggIds.length === 0) return new Map<number, number>();
-  const rows = await db
-    .select({ id: games.id, bggId: games.bggId })
-    .from(games)
-    .where(inArray(games.bggId, bggIds));
-  return new Map(rows.map((row) => [row.bggId as number, row.id]));
-}
-
-async function bggIdsOf(db: DatabaseOrTransaction, gameIds: number[]) {
-  if (gameIds.length === 0) return [];
+/** Returns the BGG IDs, out of these, of games that the database has. */
+async function storedBggIds(db: DatabaseOrTransaction, bggIds: number[]) {
+  if (bggIds.length === 0) return new Set<number>();
   const rows = await db
     .select({ bggId: games.bggId })
     .from(games)
-    .where(inArray(games.id, gameIds));
-  return rows.flatMap((row) => (row.bggId === null ? [] : [row.bggId]));
+    .where(inArray(games.bggId, bggIds));
+  return new Set(rows.map((row) => row.bggId));
 }
 
 /** Returns the number of games that were not in the database before. */
@@ -293,12 +283,29 @@ export async function saveThings(db: DatabaseOrTransaction, things: BggThing[]) 
   if (things.length === 0) return 0;
   const savedGames = await db
     .insert(games)
-    .values(things.map(({ alternateNames: _, isAccessory: __, ...details }) => details))
+    .values(
+      things.map((thing) => ({
+        bggId: thing.bggId,
+        name: thing.name,
+        type: thing.isExpansion ? ("expansion" as const) : ("base_game" as const),
+        description: thing.description,
+        imageUrl: thing.imageUrl,
+        yearPublished: thing.yearPublished,
+        minPlayers: thing.minPlayers,
+        maxPlayers: thing.maxPlayers,
+        minPlaytimeMinutes: thing.minPlaytimeMinutes,
+        maxPlaytimeMinutes: thing.maxPlaytimeMinutes,
+        bggRating: thing.bggRating,
+        bggRank: thing.bggRank,
+      })),
+    )
     .onConflictDoUpdate({
       target: games.bggId,
       set: {
         name: sql`excluded.name`,
+        type: sql`excluded.type`,
         description: sql`excluded.description`,
+        imageUrl: sql`excluded.image_url`,
         yearPublished: sql`excluded.year_published`,
         minPlayers: sql`excluded.min_players`,
         maxPlayers: sql`excluded.max_players`,
@@ -308,14 +315,10 @@ export async function saveThings(db: DatabaseOrTransaction, things: BggThing[]) 
         bggRank: sql`excluded.bgg_rank`,
       },
     })
-    .returning({ id: games.id, bggId: games.bggId });
+    .returning({ bggId: games.bggId });
 
-  const gameIdByBggId = new Map(savedGames.map((game) => [game.bggId, game.id]));
   const names = things.flatMap((thing) =>
-    [thing.name, ...thing.alternateNames].map((name) => ({
-      gameId: gameIdByBggId.get(thing.bggId) as number,
-      name,
-    })),
+    [thing.name, ...thing.alternateNames].map((name) => ({ bggId: thing.bggId, name })),
   );
   await db.insert(gameNames).values(names).onConflictDoNothing();
   return savedGames.length;
@@ -325,7 +328,7 @@ export async function saveThings(db: DatabaseOrTransaction, things: BggThing[]) 
 async function refreshStats(db: DatabaseOrTransaction, stats: (BggStats & { bggId: number })[]) {
   if (stats.length === 0) return 0;
   const updated = await db.execute(sql`
-    UPDATE where_to_play.games
+    UPDATE bgg.games
     SET year_published = fresh."yearPublished",
         min_players = fresh."minPlayers",
         max_players = fresh."maxPlayers",
@@ -355,7 +358,7 @@ async function deleteResolvedUnmatchedNames(db: DatabaseOrTransaction) {
     DELETE FROM where_to_play.unmatched_names
     WHERE status = 'pending'
       AND EXISTS (
-        SELECT FROM where_to_play.game_names
+        SELECT FROM bgg.game_names
         WHERE game_names.name_normalized = unmatched_names.name_normalized
       )
   `);

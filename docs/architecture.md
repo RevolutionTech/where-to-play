@@ -8,7 +8,7 @@ Browser ──> client (React SPA) ──/api──> server (Hono) ──> Postg
 
 - **Client:** a static SPA. It holds filter and search state in the URL, so views can be shared and bookmarked.
 - **Server:** a stateless JSON API under `/api`. The client calls it through Hono's typed RPC client, so API types flow from server to client with no code generation.
-- **Database:** PostgreSQL. Local in development (Docker), Supabase in production. One `DATABASE_URL` selects the database. The server uses Drizzle ORM with postgres.js. All tables are in the `where_to_play` schema. See [0002](decisions/0002-database.md).
+- **Database:** PostgreSQL. Local in development (Docker), Supabase in production. One `DATABASE_URL` selects the database. The server uses Drizzle ORM with postgres.js. The app's own tables are in the `where_to_play` schema, and BGG game data is in the `bgg` schema. See [0002](decisions/0002-database.md) and [0011](decisions/0011-shared-bgg-schema.md).
 
 ## Same Origin
 
@@ -36,3 +36,9 @@ The search page and the game page get game data from the BGG API at request time
 A GitHub Actions workflow (`.github/workflows/import-collections.yml`) runs `server/scripts/import-collections.ts` each week. It reads the source of each row in `collections`, matches the games to BGG, and updates `collection_games`. It is a separate process, so the server still runs no background jobs. See [0003](decisions/0003-collection-importer.md).
 
 Each collection also has a BGG tag on each of its games. BGG refuses logins from GitHub-hosted runners, so the workflow leaves tag changes pending in the database, and `pnpm tags:sync` applies them from a machine that BGG allows. See [0007](decisions/0007-bgg-tag-sync.md).
+
+## Shared `bgg` Schema
+
+This repo owns the `bgg` schema and the sync that writes it. It holds BGG games, their names, and tables for BGG collections, plays, and tags. Another app, bg-shortlist, reads it with the `authenticated` role. Row level security gives that role read access and no write access.
+
+Keep each change to `bgg` compatible with bg-shortlist. Add columns and tables freely. Do not rename, drop, or change the type of a column or table before you coordinate with bg-shortlist. See [0011](decisions/0011-shared-bgg-schema.md).

@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Database } from "../db/client";
-import { bggTagRemovals, collectionGames, collections, games } from "../db/schema";
+import { bggTagRemovals, collectionGames, collections } from "../db/schema";
 
 /** The file that `scripts/export-bgg-tags.browser.js` downloads. */
 export type BggTagExport = {
@@ -63,15 +63,10 @@ export async function auditBggTags(
       const bggTag = collection.bggTag as string;
       const onBgg = bggIdsByTag.get(bggTag.toLowerCase()) ?? new Set<number>();
       const rows = await tx
-        .select({
-          gameId: collectionGames.gameId,
-          bggId: games.bggId,
-          bggTaggedAt: collectionGames.bggTaggedAt,
-        })
+        .select({ bggId: collectionGames.bggId, bggTaggedAt: collectionGames.bggTaggedAt })
         .from(collectionGames)
-        .innerJoin(games, eq(games.id, collectionGames.gameId))
-        .where(and(eq(collectionGames.collectionId, collection.id), isNotNull(games.bggId)));
-      const inCollection = new Set(rows.map((row) => row.bggId as number));
+        .where(eq(collectionGames.collectionId, collection.id));
+      const inCollection = new Set(rows.map((row) => row.bggId));
       const pendingRemovals = new Set(
         (
           await tx
@@ -81,12 +76,12 @@ export async function auditBggTags(
         ).map((row) => row.bggId),
       );
 
-      const confirmedGameIds = rows
-        .filter((row) => onBgg.has(row.bggId as number) && row.bggTaggedAt === null)
-        .map((row) => row.gameId);
-      const unconfirmedGameIds = rows
-        .filter((row) => !onBgg.has(row.bggId as number) && row.bggTaggedAt !== null)
-        .map((row) => row.gameId);
+      const confirmedBggIds = rows
+        .filter((row) => onBgg.has(row.bggId) && row.bggTaggedAt === null)
+        .map((row) => row.bggId);
+      const unconfirmedBggIds = rows
+        .filter((row) => !onBgg.has(row.bggId) && row.bggTaggedAt !== null)
+        .map((row) => row.bggId);
       const staleBggIds = [...onBgg].filter((bggId) => !inCollection.has(bggId));
       const newRemovals = staleBggIds.filter((bggId) => !pendingRemovals.has(bggId));
       const unneededRemovals = [...pendingRemovals].filter((bggId) => !onBgg.has(bggId));
@@ -94,35 +89,35 @@ export async function auditBggTags(
       audits.push({
         slug: collection.slug,
         bggTag,
-        correctCount: rows.filter((row) => onBgg.has(row.bggId as number)).length,
-        missingCount: rows.filter((row) => !onBgg.has(row.bggId as number)).length,
+        correctCount: rows.filter((row) => onBgg.has(row.bggId)).length,
+        missingCount: rows.filter((row) => !onBgg.has(row.bggId)).length,
         staleCount: staleBggIds.length,
         correctedStateCount:
-          confirmedGameIds.length +
-          unconfirmedGameIds.length +
+          confirmedBggIds.length +
+          unconfirmedBggIds.length +
           newRemovals.length +
           unneededRemovals.length,
       });
       if (!options.apply) continue;
 
       const inThisCollection = eq(collectionGames.collectionId, collection.id);
-      if (confirmedGameIds.length > 0) {
+      if (confirmedBggIds.length > 0) {
         await tx
           .update(collectionGames)
           .set({ bggTaggedAt: new Date() })
           .where(
             and(
               inThisCollection,
-              inArray(collectionGames.gameId, confirmedGameIds),
+              inArray(collectionGames.bggId, confirmedBggIds),
               isNull(collectionGames.bggTaggedAt),
             ),
           );
       }
-      if (unconfirmedGameIds.length > 0) {
+      if (unconfirmedBggIds.length > 0) {
         await tx
           .update(collectionGames)
           .set({ bggTaggedAt: null })
-          .where(and(inThisCollection, inArray(collectionGames.gameId, unconfirmedGameIds)));
+          .where(and(inThisCollection, inArray(collectionGames.bggId, unconfirmedBggIds)));
       }
       if (newRemovals.length > 0) {
         await tx

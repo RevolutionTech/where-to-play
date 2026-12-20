@@ -133,7 +133,9 @@ export function createGamesRoutes({ db, bgg }: GamesDependencies) {
             })
             .from(collectionGames)
             .innerJoin(collections, eq(collections.id, collectionGames.collectionId))
-            .where(and(eq(collectionGames.gameId, storedGame.id), eq(collections.isPrivate, false)))
+            .where(
+              and(eq(collectionGames.bggId, storedGame.bggId), eq(collections.isPrivate, false)),
+            )
             .orderBy(asc(collections.name))
         : [];
 
@@ -182,11 +184,11 @@ async function countPublicCollections(db: Database, bggIds: number[]) {
   const rows = await db
     .select({ bggId: games.bggId, collectionCount: count() })
     .from(games)
-    .innerJoin(collectionGames, eq(collectionGames.gameId, games.id))
+    .innerJoin(collectionGames, eq(collectionGames.bggId, games.bggId))
     .innerJoin(collections, eq(collections.id, collectionGames.collectionId))
     .where(and(inArray(games.bggId, bggIds), eq(collections.isPrivate, false)))
     .groupBy(games.bggId);
-  return new Map(rows.map((row) => [Number(row.bggId), row.collectionCount]));
+  return new Map(rows.map((row) => [row.bggId, row.collectionCount]));
 }
 
 /**

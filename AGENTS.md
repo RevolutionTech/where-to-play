@@ -20,7 +20,7 @@ The app has a React SPA (`client/`) and an API server (`server/`). The server re
   - `src/bgg/client.ts`: the BGG API client. The server and the importer both use it.
   - `src/server.ts`: Node entry point for local development.
   - `src/vercel.ts`: entry point for the Vercel function. `pnpm build` bundles it into `dist/vercel.js`, and the root `api/index.js` loads that bundle.
-  - `src/db/schema.ts`: Drizzle schema. All tables are in the `where_to_play` Postgres schema.
+  - `src/db/schema.ts`: Drizzle schema. The app's tables are in the `where_to_play` Postgres schema. BGG game data (`games`, `game_names`, and more) is in the `bgg` schema, which bg-shortlist also reads. Keep changes to `bgg` compatible with it; see `docs/decisions/0011-shared-bgg-schema.md`. `bgg.games.bgg_id` is the game key everywhere.
   - `src/db/client.ts`: `createDatabase(url)`. Do not create a client at module top level.
   - `src/db/seed.ts`: sample data. `scripts/seed.ts` runs it, only against localhost.
   - `drizzle/`: SQL migrations. Generate them with `pnpm db:generate`. Do not edit `drizzle/meta/`.

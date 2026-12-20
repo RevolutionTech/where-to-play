@@ -28,6 +28,7 @@ export type BggThing = BggStats & {
   bggId: number;
   /** Playmats, terrain, card sleeves and such. Sources list them next to games. */
   isAccessory: boolean;
+  isExpansion: boolean;
   name: string;
   alternateNames: string[];
   description: string | null;
@@ -304,6 +305,7 @@ function toThing(item: XmlItem): BggThing {
   return {
     bggId: Number(item.id),
     isAccessory: item.type === "boardgameaccessory",
+    isExpansion: item.type === "boardgameexpansion",
     name: names.find((name) => name.type === "primary")?.value ?? "",
     alternateNames: names.flatMap((name) =>
       name.type === "alternate" && name.value ? [name.value] : [],

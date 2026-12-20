@@ -1,7 +1,7 @@
-import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { type BggClient, BggLoginError } from "../bgg/client";
 import type { Database } from "../db/client";
-import { bggTagRemovals, collectionGames, collections, games } from "../db/schema";
+import { bggTagRemovals, collectionGames, collections } from "../db/schema";
 
 export type TagSyncResult = {
   addedTagCount: number;
@@ -66,7 +66,7 @@ export async function syncCollectionTags(
   if (!bggTag) return result;
 
   const changes: TagChange[] = [
-    ...(await pendingAdditions(db, collection.id)).map(({ gameId, bggId }) => ({
+    ...(await pendingAdditions(db, collection.id)).map((bggId) => ({
       description: `add to ${bggId}`,
       apply: async () => {
         await bgg.addTag(bggId, bggTag);
@@ -74,10 +74,7 @@ export async function syncCollectionTags(
           .update(collectionGames)
           .set({ bggTaggedAt: new Date() })
           .where(
-            and(
-              eq(collectionGames.collectionId, collection.id),
-              eq(collectionGames.gameId, gameId),
-            ),
+            and(eq(collectionGames.collectionId, collection.id), eq(collectionGames.bggId, bggId)),
           );
         result.addedTagCount++;
       },
@@ -120,18 +117,11 @@ export async function countPendingTagChanges(db: Database, collection: TaggedCol
 
 async function pendingAdditions(db: Database, collectionId: number) {
   const rows = await db
-    .select({ gameId: collectionGames.gameId, bggId: games.bggId })
+    .select({ bggId: collectionGames.bggId })
     .from(collectionGames)
-    .innerJoin(games, eq(games.id, collectionGames.gameId))
-    .where(
-      and(
-        eq(collectionGames.collectionId, collectionId),
-        isNull(collectionGames.bggTaggedAt),
-        isNotNull(games.bggId),
-      ),
-    )
-    .orderBy(asc(games.bggId));
-  return rows.map((row) => ({ gameId: row.gameId, bggId: row.bggId as number }));
+    .where(and(eq(collectionGames.collectionId, collectionId), isNull(collectionGames.bggTaggedAt)))
+    .orderBy(asc(collectionGames.bggId));
+  return rows.map((row) => row.bggId);
 }
 
 async function pendingRemovals(db: Database, bggTag: string) {
