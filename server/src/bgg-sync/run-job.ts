@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { syncRuns } from "../db/schema";
 
-export type SyncJobName = "collection" | "plays" | "things";
+export type SyncJobName = "collection" | "plays" | "things" | "tags";
 
 export type SyncJobOutcome = {
   /** Counts for the summary, such as `{ items: 1537 }`. */

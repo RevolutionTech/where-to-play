@@ -25,7 +25,7 @@ The app has a React SPA (`client/`) and an API server (`server/`). The server re
   - `src/db/seed.ts`: sample data. `scripts/seed.ts` runs it, only against localhost.
   - `drizzle/`: SQL migrations. Generate them with `pnpm db:generate`. Do not edit `drizzle/meta/`.
   - `src/importer/`: the collection importer. `sources/` has one fetcher for each `source_kind`. `json_api` reads any JSON API that its config describes; see `docs/decisions/0008-json-api-source.md`. `csv` reads any CSV file, for example a Google Sheet published to the web; see `docs/decisions/0010-csv-source.md`. `web_page` can follow "next page" links; see `docs/decisions/0009-web-page-pagination.md`. `scripts/import-collections.ts` runs it.
-  - `src/bgg-sync/`: the BGG user sync. `sync-bgg.ts` has the `collection`, `plays`, and `things` jobs, and `run-job.ts` records each job in `bgg.sync_runs`. `scripts/bgg-sync.ts` runs it. See `docs/decisions/0012-bgg-user-sync.md`.
+  - `src/bgg-sync/`: the BGG user sync. `sync-bgg.ts` has the `collection`, `plays`, and `things` jobs (`things` refreshes all games), `sync-user-tags.ts` has the `tags` job, and `run-job.ts` records each job in `bgg.sync_runs`. `scripts/bgg-sync.ts` runs it. `scripts/export-bgg-user-tags.browser.js` reads the user's tags in a browser, and `--job tags --file` imports its result. See `docs/decisions/0012-bgg-user-sync.md`.
   - `src/importer/bgg-tags.ts`: applies pending BGG tag changes. `scripts/sync-bgg-tags.ts` runs it. See `docs/decisions/0007-bgg-tag-sync.md`.
   - `src/importer/bgg-tag-audit.ts`: compares the tags on BGG with `collection_games`. `scripts/audit-bgg-tags.ts` runs it on a file that `scripts/export-bgg-tags.browser.js` downloads in a browser. Git ignores these `bgg-tags*.json` files, because tag names can name individuals.
   - `scripts/review-unmatched-names.ts`: lists pending names in `unmatched_names` and saves review decisions. The `unmatched-name-review` skill (`.claude/skills/`) uses it.
@@ -73,7 +73,8 @@ pnpm import:collections --force                    # import even when a source l
 pnpm import:collections --skip-tags                # import, and leave BGG tag changes pending
 pnpm bgg:sync                                      # sync the BGG user's collection, plays, and game details (needs BGG_SYNC_USERNAME)
 pnpm bgg:sync --job plays                          # run one job (repeat --job for more): collection, plays, things
-pnpm bgg:sync --job things --limit 500             # refresh at most 500 games
+pnpm bgg:sync --job things --limit 500             # refresh at most 500 games (3,000 by default)
+pnpm bgg:sync --job tags --file bgg-tags-user.json # import the user's BGG tags from a browser export (needs DATABASE_URL and BGG_SYNC_USERNAME)
 pnpm tags:sync                                     # apply pending BGG tag changes (needs BGG_USERNAME and BGG_PASSWORD)
 pnpm tags:audit bgg-tags.json                      # compare an export of the tags on BGG with the database
 pnpm tags:audit bgg-tags.json --apply              # also make the pending tag changes match BGG

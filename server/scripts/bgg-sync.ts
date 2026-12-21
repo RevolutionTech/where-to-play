@@ -2,15 +2,24 @@ import { appendFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { BggClient } from "../src/bgg/client";
 import type { SyncJobName, SyncJobReport } from "../src/bgg-sync/run-job";
-import { ALL_SYNC_JOBS, DEFAULT_THINGS_LIMIT, syncBgg } from "../src/bgg-sync/sync-bgg";
+import {
+  ALL_SYNC_JOBS,
+  DEFAULT_SYNC_JOBS,
+  DEFAULT_THINGS_LIMIT,
+  syncBgg,
+} from "../src/bgg-sync/sync-bgg";
 import { createDatabase } from "../src/db/client";
 
 const { values: args } = parseArgs({
   options: {
     job: { type: "string", multiple: true },
     limit: { type: "string", default: String(DEFAULT_THINGS_LIMIT) },
+    file: { type: "string" },
   },
 });
+
+// The nightly run met 429 answers at a 2 s gap. The client widens the gap after each 429.
+const BGG_REQUEST_GAP_MS = 5000;
 
 function requiredEnv(name: string) {
   const value = process.env[name];
@@ -18,18 +27,26 @@ function requiredEnv(name: string) {
   return value;
 }
 
-const jobs = (args.job ?? ALL_SYNC_JOBS).map((job) => {
+const jobs = (args.job ?? DEFAULT_SYNC_JOBS).map((job) => {
   if (!ALL_SYNC_JOBS.includes(job as SyncJobName)) {
     throw new Error(`Unknown job ${job}. Use ${ALL_SYNC_JOBS.join(", ")}.`);
   }
   return job as SyncJobName;
 });
+if (jobs.includes("tags") && !args.file) {
+  throw new Error("--job tags needs --file <path>, a file from export-bgg-user-tags.browser.js.");
+}
+if (args.file && !jobs.includes("tags")) {
+  throw new Error("--file works only with --job tags.");
+}
 const thingsLimit = Number(args.limit);
 if (!Number.isInteger(thingsLimit) || thingsLimit < 1) {
   throw new Error("--limit must be a positive whole number.");
 }
 
-const apiToken = requiredEnv("BGG_API_TOKEN");
+// The tags job reads a file and makes no request to BGG, so it needs no API token.
+const needsBgg = jobs.some((job) => job !== "tags");
+const apiToken = needsBgg ? requiredEnv("BGG_API_TOKEN") : "";
 const { BGG_USERNAME: bggUsername, BGG_PASSWORD: bggPassword } = process.env;
 const credentials =
   bggUsername && bggPassword ? { username: bggUsername, password: bggPassword } : undefined;
@@ -39,12 +56,13 @@ let reports: SyncJobReport[];
 try {
   reports = await syncBgg({
     db,
-    bgg: new BggClient({ apiToken, credentials }),
+    bgg: new BggClient({ apiToken, credentials, minRequestGapMs: BGG_REQUEST_GAP_MS }),
     username: requiredEnv("BGG_SYNC_USERNAME"),
     privateInfo: credentials !== undefined,
     secrets: [apiToken, bggPassword ?? ""],
     thingsLimit,
     jobs,
+    userTagsFile: args.file,
   });
 } finally {
   await db.$client.end();
