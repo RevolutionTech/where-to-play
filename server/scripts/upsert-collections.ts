@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { sql } from "drizzle-orm";
 import { createDatabase } from "../src/db/client";
-import { collections } from "../src/db/schema";
+import type { collections } from "../src/db/schema";
+import { upsertCollections } from "../src/importer/upsert-collections";
 
 // The collection list is a JSON file outside version control, because private collections can
 // name individuals. Running the script again changes each collection to match the file, by
@@ -17,22 +17,7 @@ if (!databaseUrl) throw new Error("DATABASE_URL is not set.");
 
 const db = createDatabase(databaseUrl);
 try {
-  await db
-    .insert(collections)
-    .values(collectionList)
-    .onConflictDoUpdate({
-      target: collections.slug,
-      set: {
-        name: sql`excluded.name`,
-        kind: sql`excluded.kind`,
-        isPrivate: sql`excluded.is_private`,
-        websiteUrl: sql`excluded.website_url`,
-        location: sql`excluded.location`,
-        bggTag: sql`excluded.bgg_tag`,
-        sourceKind: sql`excluded.source_kind`,
-        sourceConfig: sql`excluded.source_config`,
-      },
-    });
+  await upsertCollections(db, collectionList);
   console.log(`Upserted ${collectionList.length} collections.`);
 } finally {
   await db.$client.end();

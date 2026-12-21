@@ -1,11 +1,11 @@
 ---
 name: add-collection
-description: "Adds a new game collection (a board game cafe, convention, or game library) to Where to Play: finds its metadata on the location's website, picks the source kind and source_config that read its game library, previews the source, proposes the new where_to_play.collections row, and after approval saves it, imports it, applies the BGG tags, and reviews the unmatched names. If no source kind can read the library, it plans a PR for a new, general source kind. Use this skill whenever the user gives a cafe, convention, or library website or a link to a game library and wants it in Where to Play, asks to add, onboard, or set up a collection or location, or asks which importer or source_config fits a game library, even if they do not say \"collection\"."
+description: "Adds a new game collection (a board game cafe, convention, or game library) to Where to Play: finds its metadata on the location's website, picks the source kind and source_config that read its game library, previews the source, proposes the new where_to_play.collections row, and after approval saves it, imports it, applies the BGG tags (only when the user asks for them), and reviews the unmatched names. If no source kind can read the library, it plans a PR for a new, general source kind. Use this skill whenever the user gives a cafe, convention, or library website or a link to a game library and wants it in Where to Play, asks to add, onboard, or set up a collection or location, or asks which importer or source_config fits a game library, even if they do not say \"collection\"."
 ---
 
 # Add a Collection
 
-A collection is one place where people can play games from a library: a board game cafe, a convention, or (privately) an individual. Each row in `where_to_play.collections` says what the place is, and how the importer reads its game library (`source_kind` and `source_config`). After the row exists, the weekly import keeps the collection current. So the most important output of this skill is a source config that reads the right games, and keeps reading them when the library changes.
+A collection is one place where people can play games from a library: a board game cafe, a convention, or (privately) an individual. Each row in `where_to_play.collections` says what the place is, and how the importer reads its game library (`source_kind` and `source_config`). After the row exists, the weekly import keeps the collection current. A collection has a BGG tag only when the user asks for one (`docs/decisions/0014-opt-in-bgg-tags.md`). So the most important output of this skill is a source config that reads the right games, and keeps reading them when the library changes.
 
 ## Environment
 
@@ -47,9 +47,9 @@ Read the website: the home page, the "About" and "Contact" pages, and the footer
 | `websiteUrl` | The home page from Step 1, as the site serves it (https, with or without `www`). |
 | `location` | The city. In the US: "City, ST" (for example "Berkeley, CA"). In other countries: "City, Region, Country" (for example "Kitchener, ON, Canada"). For a convention, use the city of its venue. |
 | `slug` | The name in lowercase, with hyphens between words, and only ASCII letters and digits. Write "&" as "and". Keep "the". Example: "The Game Parlour" → `the-game-parlour`. |
-| `bggTag` | `Collection:-` and then the words of the name, joined by hyphens. Keep the capital letters. Remove characters other than letters and digits, and write "&" as "and". Example: "EBBG Con" → `Collection:-EBBG-Con`. |
+| `bggTag` | `null`, unless the user asks for BGG tags or sync for this collection. Then `Collection:-` and then the words of the name, joined by hyphens. Keep the capital letters. Remove characters other than letters and digits, and write "&" as "and". Example: "EBBG Con" → `Collection:-EBBG-Con`. |
 
-For an `individual` collection, the slug and the BGG tag must not name the person. The import log and BGG tags are public. Ask the user for a neutral name.
+For an `individual` collection, the slug and the BGG tag (if any) must not name the person. The import log and BGG tags are public. Ask the user for a neutral name.
 
 If the website does not show a field clearly, give your best guess and mark it in the proposal. Do not stop to ask.
 
@@ -121,10 +121,12 @@ After the user approves:
 1. Save the approved list to `server/collections.<slug>.json` in the main checkout. Git ignores this file. It is a record of what you added.
 2. Run `upsert-collections.ts` with the file.
 3. Run `import-collections.ts --collection <slug> --dry-run`. Make sure that the outcome is `imported`, and that the source game count is the same as in the preview. If it is not, stop and tell the user.
-4. Run `import-collections.ts --collection <slug>`. Each name with no BGG ID needs a BGG search, so a large library can take many minutes. Run it in the background. The import also adds the collection's BGG tag to each game.
+4. Run `import-collections.ts --collection <slug>`. Each name with no BGG ID needs a BGG search, so a large library can take many minutes. Run it in the background. If the collection has a `bggTag`, the import also adds the tag to each game.
 5. Show the user the summary table that the import prints.
 
 ## Step 8: Finish the BGG tags
+
+Skip this step if the collection has no `bggTag`.
 
 Look at the "Tag failures" and "Tags pending" columns of the import summary. If either is more than 0, run `sync-bgg-tags.ts --collection <slug>`. If BGG refuses the login, tell the user. Do not retry in a loop. The tags stay pending, and a later `pnpm tags:sync` applies them.
 
@@ -134,7 +136,7 @@ If the import reported unmatched names, use the `unmatched-name-review` skill. T
 
 When the review matches names to games, run `import-collections.ts --collection <slug>` again. Then the matched games join the collection now, and not at the next weekly import.
 
-End with a short report: the collection, the number of games in it, the tag status, and the number of names that are still pending.
+End with a short report: the collection, the number of games in it, the tag status (if the collection has a tag), and the number of names that are still pending.
 
 ## When no source kind fits
 
