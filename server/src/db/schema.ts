@@ -317,21 +317,27 @@ export type SourceConfigByKind = {
 
 export type SourceConfig = SourceConfigByKind[keyof SourceConfigByKind];
 
-export const collections = whereToPlay.table("collections", {
-  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-  slug: text("slug").notNull().unique(),
-  name: text("name").notNull(),
-  kind: collectionKind("kind").notNull(),
-  // The public site must never show a private collection or its name.
-  isPrivate: boolean("is_private").notNull().default(false),
-  websiteUrl: text("website_url"),
-  // Free text for people to read, for example "Oakland, CA". It is not parsed or filtered.
-  location: text("location"),
-  bggTag: text("bgg_tag").unique(),
-  sourceKind: sourceKind("source_kind").notNull(),
-  sourceConfig: jsonb("source_config").$type<SourceConfig>().notNull(),
-  ...timestamps,
-});
+// bg-shortlist reads "collections" and "collection_games" as the `authenticated` role.
+// See docs/decisions/0013-shared-collections-read-access.md.
+export const collections = whereToPlay.table(
+  "collections",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    slug: text("slug").notNull().unique(),
+    name: text("name").notNull(),
+    kind: collectionKind("kind").notNull(),
+    // The public site must never show a private collection or its name.
+    isPrivate: boolean("is_private").notNull().default(false),
+    websiteUrl: text("website_url"),
+    // Free text for people to read, for example "Oakland, CA". It is not parsed or filtered.
+    location: text("location"),
+    bggTag: text("bgg_tag").unique(),
+    sourceKind: sourceKind("source_kind").notNull(),
+    sourceConfig: jsonb("source_config").$type<SourceConfig>().notNull(),
+    ...timestamps,
+  },
+  () => [readableByAuthenticated("collections")],
+);
 
 export const collectionGames = whereToPlay.table(
   "collection_games",
@@ -348,6 +354,7 @@ export const collectionGames = whereToPlay.table(
   (table) => [
     primaryKey({ columns: [table.collectionId, table.bggId] }),
     index("collection_games_bgg_id_idx").on(table.bggId),
+    readableByAuthenticated("collection_games"),
   ],
 );
 
@@ -357,15 +364,18 @@ export const collectionGames = whereToPlay.table(
  * current collections, so a deleted collection or a changed `bgg_tag` leaves its old tags on
  * BGG; only an audit of the tags on BGG finds them.
  */
-export const bggTagRemovals = whereToPlay.table(
-  "bgg_tag_removals",
-  {
-    bggTag: text("bgg_tag").notNull(),
-    bggId: integer("bgg_id").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [primaryKey({ columns: [table.bggTag, table.bggId] })],
-);
+export const bggTagRemovals = whereToPlay
+  .table(
+    "bgg_tag_removals",
+    {
+      bggTag: text("bgg_tag").notNull(),
+      bggId: integer("bgg_id").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (table) => [primaryKey({ columns: [table.bggTag, table.bggId] })],
+  )
+  // No policy: `authenticated` has USAGE on the schema, and this table stays closed to it.
+  .enableRLS();
 
 export const unmatchedNameStatus = whereToPlay.enum("unmatched_name_status", [
   // Waiting for a person to match it to a game. Importers search BGG for it again on each run.
@@ -375,13 +385,16 @@ export const unmatchedNameStatus = whereToPlay.enum("unmatched_name_status", [
 ]);
 
 /** Names from collection sources that do not resolve to a game. */
-export const unmatchedNames = whereToPlay.table("unmatched_names", {
-  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-  name: text("name").notNull(),
-  nameNormalized: text("name_normalized")
-    .notNull()
-    .unique()
-    .generatedAlwaysAs(normalizeGameName(sql.raw("name"))),
-  status: unmatchedNameStatus("status").notNull().default("pending"),
-  ...timestamps,
-});
+export const unmatchedNames = whereToPlay
+  .table("unmatched_names", {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    name: text("name").notNull(),
+    nameNormalized: text("name_normalized")
+      .notNull()
+      .unique()
+      .generatedAlwaysAs(normalizeGameName(sql.raw("name"))),
+    status: unmatchedNameStatus("status").notNull().default("pending"),
+    ...timestamps,
+  })
+  // No policy: `authenticated` has USAGE on the schema, and this table stays closed to it.
+  .enableRLS();

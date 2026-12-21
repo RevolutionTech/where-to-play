@@ -99,6 +99,13 @@
       "when": 1797814419501,
       "tag": "0013_bgg_game_details_synced_at",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797818911462,
+      "tag": "0014_tricky_wilson_fisk",
+      "breakpoints": true
     }
   ]
 }
