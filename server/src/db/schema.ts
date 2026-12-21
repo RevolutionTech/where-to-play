@@ -361,8 +361,9 @@ export const collectionGames = whereToPlay.table(
 /**
  * BGG tags to remove from games that left a collection. A row stays until BGG confirms the
  * removal, so each tag sync tries a failed removal again. A sync handles only the tags of
- * current collections, so a deleted collection or a changed `bgg_tag` leaves its old tags on
- * BGG; only an audit of the tags on BGG finds them.
+ * current collections, so a deleted collection leaves its old tags on BGG; only an audit of the
+ * tags on BGG finds them. A collection upsert that changes `bgg_tag` deletes the rows of the old
+ * tag, and BGG keeps that tag until a person removes it.
  */
 export const bggTagRemovals = whereToPlay
   .table(
