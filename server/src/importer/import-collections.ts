@@ -1,13 +1,19 @@
 import { and, asc, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
-import type { BggStats, BggThing } from "../bgg/client";
+import type { BggLabel, BggStats, BggThing } from "../bgg/client";
+import { chunk } from "../chunk";
 import type { Database } from "../db/client";
 import {
   bggTagRemovals,
   collectionGames,
   collections,
+  families,
+  gameFamilies,
+  gameMechanics,
   gameNames,
   games,
+  mechanics,
   normalizeGameName,
+  playerCountVotes,
   unmatchedNames,
 } from "../db/schema";
 import { countPendingTagChanges, syncCollectionTags, type TagSyncResult } from "./bgg-tags";
@@ -269,7 +275,7 @@ async function lookUpNames(db: DatabaseOrTransaction, names: string[]): Promise<
 }
 
 /** Returns the BGG IDs, out of these, of games that the database has. */
-async function storedBggIds(db: DatabaseOrTransaction, bggIds: number[]) {
+export async function storedBggIds(db: DatabaseOrTransaction, bggIds: number[]) {
   if (bggIds.length === 0) return new Set<number>();
   const rows = await db
     .select({ bggId: games.bggId })
@@ -278,10 +284,23 @@ async function storedBggIds(db: DatabaseOrTransaction, bggIds: number[]) {
   return new Set(rows.map((row) => row.bggId));
 }
 
-/** Returns the number of games that were not in the database before. */
+// Each saved thing adds a few dozen rows, and PostgreSQL limits one statement to 65,535 values.
+const THINGS_PER_STATEMENT = 100;
+
+/**
+ * Saves the games with their names and details: weight, mechanics, families, and the player
+ * count poll. Returns the number of games that it saved.
+ */
 export async function saveThings(db: DatabaseOrTransaction, things: BggThing[]) {
-  if (things.length === 0) return 0;
-  const savedGames = await db
+  const uniqueThings = [...new Map(things.map((thing) => [thing.bggId, thing])).values()];
+  for (const batch of chunk(uniqueThings, THINGS_PER_STATEMENT)) {
+    await saveThingBatch(db, batch);
+  }
+  return uniqueThings.length;
+}
+
+async function saveThingBatch(db: DatabaseOrTransaction, things: BggThing[]) {
+  await db
     .insert(games)
     .values(
       things.map((thing) => ({
@@ -290,6 +309,7 @@ export async function saveThings(db: DatabaseOrTransaction, things: BggThing[]) 
         type: thing.isExpansion ? ("expansion" as const) : ("base_game" as const),
         description: thing.description,
         imageUrl: thing.imageUrl,
+        weight: thing.weight,
         yearPublished: thing.yearPublished,
         minPlayers: thing.minPlayers,
         maxPlayers: thing.maxPlayers,
@@ -297,6 +317,7 @@ export async function saveThings(db: DatabaseOrTransaction, things: BggThing[]) 
         maxPlaytimeMinutes: thing.maxPlaytimeMinutes,
         bggRating: thing.bggRating,
         bggRank: thing.bggRank,
+        detailsSyncedAt: sql`now()`,
       })),
     )
     .onConflictDoUpdate({
@@ -306,6 +327,7 @@ export async function saveThings(db: DatabaseOrTransaction, things: BggThing[]) 
         type: sql`excluded.type`,
         description: sql`excluded.description`,
         imageUrl: sql`excluded.image_url`,
+        weight: sql`excluded.weight`,
         yearPublished: sql`excluded.year_published`,
         minPlayers: sql`excluded.min_players`,
         maxPlayers: sql`excluded.max_players`,
@@ -313,15 +335,69 @@ export async function saveThings(db: DatabaseOrTransaction, things: BggThing[]) 
         maxPlaytimeMinutes: sql`excluded.max_playtime_minutes`,
         bggRating: sql`excluded.bgg_rating`,
         bggRank: sql`excluded.bgg_rank`,
+        detailsSyncedAt: sql`excluded.details_synced_at`,
       },
-    })
-    .returning({ bggId: games.bggId });
+    });
 
+  const bggIds = things.map((thing) => thing.bggId);
   const names = things.flatMap((thing) =>
     [thing.name, ...thing.alternateNames].map((name) => ({ bggId: thing.bggId, name })),
   );
   await db.insert(gameNames).values(names).onConflictDoNothing();
-  return savedGames.length;
+
+  // A sync replaces these rows, so a mechanic that BGG removed from a game does not stay.
+  await db.delete(gameMechanics).where(inArray(gameMechanics.bggId, bggIds));
+  await db.delete(gameFamilies).where(inArray(gameFamilies.bggId, bggIds));
+  await db.delete(playerCountVotes).where(inArray(playerCountVotes.bggId, bggIds));
+
+  await saveLabels(
+    db,
+    mechanics,
+    things.flatMap((thing) => thing.mechanics),
+  );
+  await saveLabels(
+    db,
+    families,
+    things.flatMap((thing) => thing.families),
+  );
+  const links = (select: (thing: BggThing) => BggLabel[]) =>
+    things.flatMap((thing) =>
+      [...new Set(select(thing).map((label) => label.id))].map((id) => ({
+        bggId: thing.bggId,
+        id,
+      })),
+    );
+  const mechanicLinks = links((thing) => thing.mechanics);
+  if (mechanicLinks.length > 0) {
+    await db
+      .insert(gameMechanics)
+      .values(mechanicLinks.map(({ bggId, id }) => ({ bggId, mechanicId: id })));
+  }
+  const familyLinks = links((thing) => thing.families);
+  if (familyLinks.length > 0) {
+    await db
+      .insert(gameFamilies)
+      .values(familyLinks.map(({ bggId, id }) => ({ bggId, familyId: id })));
+  }
+  const votes = things.flatMap((thing) =>
+    thing.playerCountVotes.map((vote) => ({ bggId: thing.bggId, ...vote })),
+  );
+  if (votes.length > 0) {
+    await db.insert(playerCountVotes).values(votes).onConflictDoNothing();
+  }
+}
+
+async function saveLabels(
+  db: DatabaseOrTransaction,
+  table: typeof mechanics | typeof families,
+  labels: BggLabel[],
+) {
+  const uniqueLabels = [...new Map(labels.map((label) => [label.id, label])).values()];
+  if (uniqueLabels.length === 0) return;
+  await db
+    .insert(table)
+    .values(uniqueLabels)
+    .onConflictDoUpdate({ target: table.id, set: { name: sql`excluded.name` } });
 }
 
 /** Returns the number of games that it updated. */

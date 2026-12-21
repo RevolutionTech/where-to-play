@@ -36,6 +36,49 @@ export type BggThing = BggStats & {
   imageUrl: string | null;
   /** Platform names, such as "Board Game Arena", from the game's BGG families. */
   digitalImplementations: string[];
+  /** The average complexity rating from 1 to 5. Null when nobody rated it. */
+  weight: number | null;
+  mechanics: BggLabel[];
+  families: BggLabel[];
+  playerCountVotes: BggPlayerCountVote[];
+};
+
+export type BggLabel = { id: number; name: string };
+
+/** The votes of the "suggested number of players" poll for one player count. */
+export type BggPlayerCountVote = {
+  playerCount: number;
+  /** True for the vote on "this number of players or more", which BGG writes as "6+". */
+  isPlus: boolean;
+  bestVotes: number;
+  recommendedVotes: number;
+  notRecommendedVotes: number;
+};
+
+export type BggUserCollectionItem = {
+  collectionItemId: number;
+  bggId: number;
+  own: boolean;
+  prevOwned: boolean;
+  forTrade: boolean;
+  want: boolean;
+  wantToPlay: boolean;
+  wantToBuy: boolean;
+  wishlist: boolean;
+  preordered: boolean;
+  userRating: number | null;
+  /** Only a signed-in request with private info gives the two fields below. */
+  inventoryLocation: string | null;
+  acquisitionDate: string | null;
+};
+
+export type BggPlay = {
+  playId: number;
+  bggId: number;
+  /** As YYYY-MM-DD. Null when the person did not enter a valid date. */
+  playedOn: string | null;
+  quantity: number;
+  location: string | null;
 };
 
 export type BggSearchResult = {
@@ -50,13 +93,13 @@ export type BggClientOptions = {
   apiToken: string;
   /** Defaults to the real BGG. E2E tests point it at a fake BGG. */
   baseUrl?: string;
-  /** Only tag changes need a logged-in session. */
+  /** Only tag changes and private collection info need a logged-in session. */
   credentials?: { username: string; password: string };
   fetch?: Fetch;
   sleep?: Sleep;
   /** BGG rate-limits clients that send requests too fast. */
   minRequestGapMs?: number;
-  /** BGG answers 202 while it prepares a collection, and 429 when a client is too fast. */
+  /** BGG answers 202 while it prepares a collection, 429 when a client is too fast, and 5xx when it is busy. */
   maxRetries?: number;
   maxBackoffMs?: number;
 };
@@ -72,11 +115,19 @@ const xmlParser = new XMLParser({
   parseTagValue: false,
   parseAttributeValue: false,
   htmlEntities: true,
-  isArray: (tagName) => ["item", "name", "rank", "error", "link"].includes(tagName),
+  isArray: (tagName) =>
+    ["item", "name", "rank", "error", "link", "poll", "results", "result", "play"].includes(
+      tagName,
+    ),
 });
 
 /** BGG refused the login, so no tag change can succeed until a new client logs in. */
 export class BggLoginError extends Error {}
+
+// BGG answers these when it is busy or restarting. A later request usually works.
+const RETRYABLE_STATUSES = new Set([202, 429, 500, 502, 503, 504]);
+
+const PLAYS_PER_PAGE = 100;
 
 export class BggClient {
   private readonly options: Required<Omit<BggClientOptions, "credentials">> &
@@ -107,6 +158,66 @@ export class BggClient {
     });
     const items = parseItems(await (await this.request(url)).text());
     return items.map(toCollectionItem);
+  }
+
+  /**
+   * Returns every item of a user's collection, whatever its status. BGG needs one request for
+   * the games and another for the expansions.
+   */
+  async fetchUserCollection(
+    username: string,
+    { privateInfo }: { privateInfo: boolean },
+  ): Promise<BggUserCollectionItem[]> {
+    // Only a signed-in session gets private info.
+    if (privateInfo) await this.login();
+    const items: BggUserCollectionItem[] = [];
+    const subtypeFilters: Record<string, string>[] = [
+      { excludesubtype: "boardgameexpansion" },
+      { subtype: "boardgameexpansion" },
+    ];
+    for (const subtypeFilter of subtypeFilters) {
+      const url = withParams(`${this.options.baseUrl}/xmlapi2/collection`, {
+        username,
+        ...subtypeFilter,
+        stats: "1",
+        ...(privateInfo ? { showprivate: "1" } : {}),
+      });
+      const list = parseItemList(await (await this.request(url)).text());
+      if (list.total !== list.items.length) {
+        throw new Error(
+          `BGG said the collection has ${list.total} items, but sent ${list.items.length}.`,
+        );
+      }
+      items.push(...list.items.map((item) => toUserCollectionItem(item, privateInfo)));
+    }
+    return items;
+  }
+
+  /** Returns every play that a user logged. It throws when a page is missing. */
+  async fetchPlays(username: string): Promise<BggPlay[]> {
+    const plays = new Map<number, BggPlay>();
+    let total = Number.POSITIVE_INFINITY;
+    for (let page = 1; plays.size < total; page++) {
+      const url = withParams(`${this.options.baseUrl}/xmlapi2/plays`, {
+        username,
+        page: String(page),
+      });
+      const parsed = xmlParser.parse(await (await this.request(url)).text()) as {
+        plays?: { total?: string; play?: XmlItem[] };
+        errors?: unknown;
+      };
+      if (!parsed.plays) throw new Error("BGG sent no plays list.");
+      total = Number(parsed.plays.total);
+      if (!Number.isInteger(total)) throw new Error("BGG sent no play total.");
+      const pagePlays = (parsed.plays.play ?? []).map(toPlay);
+      if (pagePlays.length === 0) break;
+      for (const play of pagePlays) plays.set(play.playId, play);
+      if (pagePlays.length < PLAYS_PER_PAGE) break;
+    }
+    if (plays.size !== total) {
+      throw new Error(`BGG said the user has ${total} plays, but sent ${plays.size}.`);
+    }
+    return [...plays.values()];
   }
 
   /** Returns the BGG ID of the first exact match, or null when nothing matches. */
@@ -226,7 +337,7 @@ export class BggClient {
           ...init.headers,
         },
       });
-      if (response.status !== 202 && response.status !== 429) return ensureOk(response);
+      if (!RETRYABLE_STATUSES.has(response.status)) return ensureOk(response);
 
       await response.body?.cancel();
       if (retry >= this.options.maxRetries) {
@@ -268,15 +379,63 @@ function withParams(url: string, params: Record<string, string>) {
 }
 
 function parseItems(xml: string): XmlItem[] {
+  return parseItemList(xml).items;
+}
+
+/** Collection responses state how many items they hold, so a short answer can be found. */
+function parseItemList(xml: string): { total: number; items: XmlItem[] } {
   const parsed = xmlParser.parse(xml) as {
-    items?: { item?: XmlItem[] };
+    items?: { totalitems?: string; item?: XmlItem[] };
     errors?: { error?: { message?: string }[] };
   };
   if (parsed.errors) {
     const messages = asArray(parsed.errors.error).map((error) => error.message);
     throw new Error(`BGG returned an error: ${messages.join("; ")}`);
   }
-  return parsed.items?.item ?? [];
+  const items = parsed.items?.item ?? [];
+  return { total: Number(parsed.items?.totalitems ?? items.length), items };
+}
+
+function toUserCollectionItem(item: XmlItem, privateInfo: boolean): BggUserCollectionItem {
+  const status = (item.status ?? {}) as XmlAttributes;
+  const rating = ((item.stats ?? {}) as { rating?: XmlAttributes }).rating;
+  const privateAttributes = (item.privateinfo ?? {}) as XmlAttributes;
+  return {
+    collectionItemId: Number(item.collid),
+    bggId: Number(item.objectid),
+    own: status.own === "1",
+    prevOwned: status.prevowned === "1",
+    forTrade: status.fortrade === "1",
+    want: status.want === "1",
+    wantToPlay: status.wanttoplay === "1",
+    wantToBuy: status.wanttobuy === "1",
+    wishlist: status.wishlist === "1",
+    preordered: status.preordered === "1",
+    // BGG writes "N/A" when the user gave no rating.
+    userRating:
+      rating?.value && Number.isFinite(Number(rating.value)) ? Number(rating.value) : null,
+    inventoryLocation: privateInfo ? privateAttributes.inventorylocation || null : null,
+    acquisitionDate: privateInfo ? validDate(privateAttributes.acquisitiondate) : null,
+  };
+}
+
+function toPlay(play: XmlItem): BggPlay {
+  const [item] = asArray(play.item as XmlAttributes[] | undefined);
+  const attributes = play as unknown as XmlAttributes;
+  return {
+    playId: Number(attributes.id),
+    bggId: Number(item?.objectid),
+    playedOn: validDate(attributes.date),
+    quantity: Number(attributes.quantity) || 1,
+    location: attributes.location || null,
+  };
+}
+
+/** BGG writes "0000-00-00" for a missing date, and lets people enter dates that do not exist. */
+function validDate(date: string | undefined): string | null {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(date) ? date : null;
 }
 
 function toCollectionItem(item: XmlItem): BggCollectionItem {
@@ -301,6 +460,7 @@ function toThing(item: XmlItem): BggThing {
   const ratings = (item.statistics as { ratings?: Record<string, unknown> } | undefined)?.ratings;
   const description = textOf(item.description);
   const links = asArray(item.link as XmlAttributes[] | undefined);
+  const polls = asArray(item.poll as { name?: string[]; results?: XmlItem[] }[] | undefined);
 
   return {
     bggId: Number(item.id),
@@ -319,6 +479,13 @@ function toThing(item: XmlItem): BggThing {
         ? [link.value.slice(DIGITAL_IMPLEMENTATION_PREFIX.length)]
         : [],
     ),
+    weight: numberAttribute(ratings?.averageweight),
+    mechanics: labelsOfType(links, "boardgamemechanic"),
+    families: labelsOfType(links, "boardgamefamily"),
+    playerCountVotes: toPlayerCountVotes(
+      // The parser makes every "name" an array, the attribute of a poll included.
+      polls.find((poll) => poll.name?.includes("suggested_numplayers"))?.results ?? [],
+    ),
     yearPublished: numberAttribute(item.yearpublished),
     minPlayers: numberAttribute(item.minplayers),
     maxPlayers: numberAttribute(item.maxplayers),
@@ -327,6 +494,33 @@ function toThing(item: XmlItem): BggThing {
     bggRating: numberAttribute(ratings?.average),
     bggRank: overallRank(ratings),
   };
+}
+
+function labelsOfType(links: XmlAttributes[], type: string): BggLabel[] {
+  return links.flatMap((link) =>
+    link.type === type && link.value ? [{ id: Number(link.id), name: link.value }] : [],
+  );
+}
+
+function toPlayerCountVotes(resultSets: XmlItem[]): BggPlayerCountVote[] {
+  return resultSets.flatMap((resultSet) => {
+    const label = String((resultSet as XmlAttributes).numplayers);
+    // BGG also has result sets with text, such as "Any". They have no player count.
+    const match = /^(\d+)(\+?)$/.exec(label);
+    if (!match) return [];
+    const votes = asArray(resultSet.result as XmlAttributes[] | undefined);
+    const votesFor = (value: string) =>
+      Number(votes.find((vote) => vote.value === value)?.numvotes ?? 0);
+    return [
+      {
+        playerCount: Number(match[1]),
+        isPlus: match[2] === "+",
+        bestVotes: votesFor("Best"),
+        recommendedVotes: votesFor("Recommended"),
+        notRecommendedVotes: votesFor("Not Recommended"),
+      },
+    ];
+  });
 }
 
 function overallRank(ratings: Record<string, unknown> | undefined) {

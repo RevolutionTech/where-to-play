@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<items totalitems="1" termsofuse="https://boardgamegeek.com/xmlapi/termsofuse" pubdate="Mon, 21 Dec 2026 00:28:41 +0000">
+	<item objecttype="thing" objectid="325" subtype="boardgameexpansion" collid="1003">
+		<name sortindex="1">CATAN: Seafarers</name>
+		<yearpublished>1997</yearpublished>
+		<stats minplayers="3" maxplayers="4" minplaytime="60" maxplaytime="120" playingtime="120" numowned="90000">
+			<rating value="N/A">
+				<usersrated value="20000" />
+				<average value="7.3" />
+				<ranks>
+					<rank type="subtype" id="1" name="boardgame" friendlyname="Board Game Rank" value="Not Ranked" bayesaverage="0" />
+				</ranks>
+			</rating>
+		</stats>
+		<status own="0" prevowned="1" fortrade="0" want="0" wanttoplay="0" wanttobuy="0" wishlist="0" preordered="0" lastmodified="2026-06-26 17:18:15" />
+		<numplays>0</numplays>
+		<privateinfo pp_currency="USD" pricepaid="0.00" cv_currency="USD" currvalue="0.00" quantity="1" acquisitiondate="2020-05-17" acquiredfrom="" inventorylocation="Closet" />
+	</item>
+</items>

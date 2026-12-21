@@ -59,9 +59,14 @@ export const games = bgg.table(
     type: gameType("type"),
     weight: real("weight"),
     imageUrl: text("image_url"),
+    // When a sync last saved the full thing details (weight, mechanics, families, polls).
+    detailsSyncedAt: timestamp("details_synced_at", { withTimezone: true }),
     ...timestamps,
   },
-  () => [readableByAuthenticated("games")],
+  (table) => [
+    index("games_details_synced_at_idx").on(table.detailsSyncedAt),
+    readableByAuthenticated("games"),
+  ],
 );
 
 /**

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<items totalitems="2" termsofuse="https://boardgamegeek.com/xmlapi/termsofuse" pubdate="Mon, 21 Dec 2026 00:28:41 +0000">
+	<item objecttype="thing" objectid="13" subtype="boardgame" collid="1001">
+		<name sortindex="1">CATAN</name>
+		<yearpublished>1995</yearpublished>
+		<stats minplayers="3" maxplayers="4" minplaytime="60" maxplaytime="120" playingtime="120" numowned="200000">
+			<rating value="8">
+				<usersrated value="120000" />
+				<average value="7.1" />
+				<ranks>
+					<rank type="subtype" id="1" name="boardgame" friendlyname="Board Game Rank" value="500" bayesaverage="7.0" />
+				</ranks>
+			</rating>
+		</stats>
+		<status own="1" prevowned="0" fortrade="1" want="0" wanttoplay="0" wanttobuy="0" wishlist="0" preordered="0" lastmodified="2026-06-26 17:18:15" />
+		<numplays>3</numplays>
+		<privateinfo pp_currency="USD" pricepaid="0.00" cv_currency="USD" currvalue="0.00" quantity="1" acquisitiondate="2024-03-01" acquiredfrom="" inventorylocation="Shelf A" />
+	</item>
+	<item objecttype="thing" objectid="178900" subtype="boardgame" collid="1002">
+		<name sortindex="1">Codenames</name>
+		<yearpublished>2015</yearpublished>
+		<stats minplayers="2" maxplayers="8" minplaytime="15" maxplaytime="15" playingtime="15" numowned="100000">
+			<rating value="N/A">
+				<usersrated value="60000" />
+				<average value="7.6" />
+				<ranks>
+					<rank type="subtype" id="1" name="boardgame" friendlyname="Board Game Rank" value="150" bayesaverage="7.5" />
+				</ranks>
+			</rating>
+		</stats>
+		<status own="0" prevowned="0" fortrade="0" want="0" wanttoplay="1" wanttobuy="0" wishlist="1" preordered="0" lastmodified="2026-06-26 17:18:15" />
+		<numplays>0</numplays>
+		<privateinfo pp_currency="USD" pricepaid="0.00" cv_currency="USD" currvalue="0.00" quantity="1" acquisitiondate="" acquiredfrom="" inventorylocation="" />
+	</item>
+</items>
