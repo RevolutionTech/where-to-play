@@ -1,0 +1,92 @@
+name: BGG sync
+
+on:
+  schedule:
+    # Each day at 11:00 UTC: 3:00 AM PST, or 4:00 AM PDT. Syncs the BGG user's collection and plays.
+    - cron: "0 11 * * *"
+    # Mondays at 10:00 UTC: 2:00 AM PST, or 3:00 AM PDT. Imports all collections.
+    # Cron schedules ignore daylight saving.
+    - cron: "0 10 * * 1"
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "What to run."
+        type: choice
+        options:
+          - bgg-sync
+          - import-collections
+          - both
+        default: both
+      jobs:
+        description: "bgg-sync jobs, separated by spaces: collection, plays, things. Empty runs all."
+        required: false
+        default: ""
+      collections:
+        description: "import-collections: slugs to import, separated by spaces. Empty imports all collections."
+        required: false
+        default: ""
+      dry-run:
+        description: "import-collections: read sources and BGG, but save nothing."
+        type: boolean
+        default: false
+      force:
+        description: "import-collections: import collections even when their source lost more than half of its games."
+        type: boolean
+        default: false
+
+# Two runs at the same time could change the same rows.
+concurrency:
+  group: bgg-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    environment: production
+    env:
+      # A scheduled run picks what to run from its schedule.
+      RUN_BGG_SYNC: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 11 * * *') || inputs.run == 'bgg-sync' || inputs.run == 'both' }}
+      RUN_IMPORT_COLLECTIONS: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 10 * * 1') || inputs.run == 'import-collections' || inputs.run == 'both' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # BGG's firewall refuses logins from GitHub-hosted runners, so this job never reads private
+      # collection info. Run `pnpm bgg:sync --job collection` with BGG_USERNAME and BGG_PASSWORD
+      # on a machine where BGG allows the login for that.
+      - name: Sync BGG data
+        if: env.RUN_BGG_SYNC == 'true'
+        working-directory: server
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BGG_API_TOKEN: ${{ secrets.BGG_API_TOKEN }}
+          BGG_SYNC_USERNAME: ${{ vars.BGG_SYNC_USERNAME }}
+          JOBS: ${{ inputs.jobs }}
+        run: |
+          args=()
+          for job in $JOBS; do args+=(--job "$job"); done
+          pnpm bgg:sync "${args[@]}"
+      - name: Import collections
+        # Run this step even when the sync step failed, so one failure does not hide the other.
+        if: ${{ !cancelled() && env.RUN_IMPORT_COLLECTIONS == 'true' }}
+        working-directory: server
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BGG_API_TOKEN: ${{ secrets.BGG_API_TOKEN }}
+          GOOGLE_SHEETS_API_KEY: ${{ secrets.GOOGLE_SHEETS_API_KEY }}
+          COLLECTIONS: ${{ inputs.collections }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          FORCE: ${{ inputs.force }}
+        # BGG's firewall refuses logins from GitHub-hosted runners, so tag changes stay pending
+        # until someone runs `pnpm tags:sync` where BGG allows the login.
+        run: |
+          args=(--skip-tags)
+          for slug in $COLLECTIONS; do args+=(--collection "$slug"); done
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          pnpm import:collections "${args[@]}"

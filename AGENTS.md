@@ -25,6 +25,7 @@ The app has a React SPA (`client/`) and an API server (`server/`). The server re
   - `src/db/seed.ts`: sample data. `scripts/seed.ts` runs it, only against localhost.
   - `drizzle/`: SQL migrations. Generate them with `pnpm db:generate`. Do not edit `drizzle/meta/`.
   - `src/importer/`: the collection importer. `sources/` has one fetcher for each `source_kind`. `json_api` reads any JSON API that its config describes; see `docs/decisions/0008-json-api-source.md`. `csv` reads any CSV file, for example a Google Sheet published to the web; see `docs/decisions/0010-csv-source.md`. `web_page` can follow "next page" links; see `docs/decisions/0009-web-page-pagination.md`. `scripts/import-collections.ts` runs it.
+  - `src/bgg-sync/`: the BGG user sync. `sync-bgg.ts` has the `collection`, `plays`, and `things` jobs, and `run-job.ts` records each job in `bgg.sync_runs`. `scripts/bgg-sync.ts` runs it. See `docs/decisions/0012-bgg-user-sync.md`.
   - `src/importer/bgg-tags.ts`: applies pending BGG tag changes. `scripts/sync-bgg-tags.ts` runs it. See `docs/decisions/0007-bgg-tag-sync.md`.
   - `src/importer/bgg-tag-audit.ts`: compares the tags on BGG with `collection_games`. `scripts/audit-bgg-tags.ts` runs it on a file that `scripts/export-bgg-tags.browser.js` downloads in a browser. Git ignores these `bgg-tags*.json` files, because tag names can name individuals.
   - `scripts/review-unmatched-names.ts`: lists pending names in `unmatched_names` and saves review decisions. The `unmatched-name-review` skill (`.claude/skills/`) uses it.
@@ -34,7 +35,7 @@ The app has a React SPA (`client/`) and an API server (`server/`). The server re
 - `docker-compose.yml`: local PostgreSQL 17 on port 54329, with `where_to_play`, `where_to_play_test`, and `where_to_play_e2e` databases.
 - `docs/`: architecture notes and decision records (`docs/decisions/`).
 - `.github/workflows/ci.yml`: lint, typecheck, test, build, and E2E tests on each push and PR.
-- `.github/workflows/import-collections.yml`: imports all collections into production each week. Run it by hand from the Actions tab for a dry run or for some collections only. It leaves BGG tag changes pending, because BGG refuses logins from GitHub-hosted runners.
+- `.github/workflows/bgg-sync.yml`: runs `pnpm bgg:sync` each night, and imports all collections into production each week. Run it by hand from the Actions tab, with the `run` input, for a dry run, for some collections only, or for some sync jobs only. It leaves BGG tag changes pending, because BGG refuses logins from GitHub-hosted runners.
 - `.github/workflows/deploy.yml`: after CI passes on `main`, migrates the production database and deploys to Vercel.
 - `.github/workflows/health-check.yml`: calls `/api/health` in production each day.
 - `vercel.json`: Vercel build and routing settings. See `docs/deployment.md` for the one-time setup.
@@ -70,6 +71,9 @@ pnpm import:collections --dry-run                  # show the changes, save noth
 pnpm import:collections --collection kublacon      # import one collection (repeat for more)
 pnpm import:collections --force                    # import even when a source lost half its games
 pnpm import:collections --skip-tags                # import, and leave BGG tag changes pending
+pnpm bgg:sync                                      # sync the BGG user's collection, plays, and game details (needs BGG_SYNC_USERNAME)
+pnpm bgg:sync --job plays                          # run one job (repeat --job for more): collection, plays, things
+pnpm bgg:sync --job things --limit 500             # refresh at most 500 games
 pnpm tags:sync                                     # apply pending BGG tag changes (needs BGG_USERNAME and BGG_PASSWORD)
 pnpm tags:audit bgg-tags.json                      # compare an export of the tags on BGG with the database
 pnpm tags:audit bgg-tags.json --apply              # also make the pending tag changes match BGG

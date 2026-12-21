@@ -103,4 +103,4 @@ If the user agrees, run it again without `--dry-run`. Each result is one of thes
 - `ignored`: future imports leave the name out of collections.
 - `skipped`: nothing changed for this name. The detail says why: the name is not pending, BGG has no such game, the ID is an accessory, or the name already belongs to another game. Tell the user each skipped row.
 
-Then run `--list` again, and report how many names are still pending. Tell the user that the next weekly import adds the matched games to their collections. They can also run the "Import collections" workflow by hand.
+Then run `--list` again, and report how many names are still pending. Tell the user that the next weekly import adds the matched games to their collections. They can also run the "BGG sync" workflow by hand, with `run` set to `import-collections`.

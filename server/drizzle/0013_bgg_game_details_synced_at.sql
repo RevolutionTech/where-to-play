@@ -1,0 +1,2 @@
+ALTER TABLE "bgg"."games" ADD COLUMN "details_synced_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "games_details_synced_at_idx" ON "bgg"."games" USING btree ("details_synced_at");

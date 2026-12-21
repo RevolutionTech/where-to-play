@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?><plays username="organizer" userid="1" total="3" page="1" termsofuse="https://boardgamegeek.com/xmlapi/termsofuse">
+	<play id="5001" date="2026-01-05" quantity="2" length="0" incomplete="0" nowinstats="0" location="Game Room">
+		<item name="CATAN" objecttype="thing" objectid="13">
+			<subtypes>
+				<subtype value="boardgame" />
+			</subtypes>
+		</item>
+		<comments>Close game</comments>
+		<players>
+			<player username="" userid="0" name="Alex" startposition="" color="" score="10" new="0" rating="0" win="1" />
+		</players>
+	</play>
+	<play id="5002" date="0000-00-00" quantity="1" length="0" incomplete="0" nowinstats="0" location="">
+		<item name="Codenames" objecttype="thing" objectid="178900">
+			<subtypes>
+				<subtype value="boardgame" />
+			</subtypes>
+		</item>
+	</play>
+	<play id="5003" date="2026-02-10" quantity="1" length="0" incomplete="0" nowinstats="0" location="Cafe">
+		<item name="CATAN: Seafarers" objecttype="thing" objectid="325">
+			<subtypes>
+				<subtype value="boardgameexpansion" />
+			</subtypes>
+		</item>
+	</play>
+</items>
