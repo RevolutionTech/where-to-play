@@ -1,4 +1,4 @@
-import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import type { BggClient, BggThing } from "../bgg/client";
 import { THINGS_PER_REQUEST } from "../bgg/client";
 import { chunk } from "../chunk";
@@ -6,10 +6,18 @@ import type { Database } from "../db/client";
 import { collectionItems, games, plays, users } from "../db/schema";
 import { saveThings, storedBggIds } from "../importer/import-collections";
 import { runSyncJob, type SyncJobName, type SyncJobOutcome, type SyncJobReport } from "./run-job";
+import { syncUserTags } from "./sync-user-tags";
 
-export const ALL_SYNC_JOBS: SyncJobName[] = ["collection", "plays", "things"];
+/** The jobs that read BGG's API. A run with no job names runs these. */
+export const DEFAULT_SYNC_JOBS: SyncJobName[] = ["collection", "plays", "things"];
 
-export const DEFAULT_THINGS_LIMIT = 2000;
+/**
+ * The `tags` job is not a default job: it reads a file from a browser, so the nightly run, which
+ * has no browser, must not run it.
+ */
+export const ALL_SYNC_JOBS: SyncJobName[] = [...DEFAULT_SYNC_JOBS, "tags"];
+
+export const DEFAULT_THINGS_LIMIT = 3000;
 
 export type BggSyncOptions = {
   db: Database;
@@ -23,13 +31,15 @@ export type BggSyncOptions = {
   /** The most games that the `things` job refreshes in one run. */
   thingsLimit?: number;
   jobs?: SyncJobName[];
+  /** The browser export that the `tags` job imports. */
+  userTagsFile?: string;
 };
 
 const ROWS_PER_STATEMENT = 500;
 
 /** Runs the jobs in a fixed order, because later jobs use the games that earlier jobs add. */
 export async function syncBgg(options: BggSyncOptions): Promise<SyncJobReport[]> {
-  const requestedJobs = options.jobs ?? ALL_SYNC_JOBS;
+  const requestedJobs = options.jobs ?? DEFAULT_SYNC_JOBS;
   const reports: SyncJobReport[] = [];
   for (const job of ALL_SYNC_JOBS.filter((name) => requestedJobs.includes(name))) {
     reports.push(
@@ -43,6 +53,10 @@ const jobs: Record<SyncJobName, (options: BggSyncOptions) => Promise<SyncJobOutc
   collection: syncCollection,
   plays: syncPlays,
   things: syncThings,
+  tags: ({ db, username, userTagsFile }) => {
+    if (!userTagsFile) throw new Error("The tags job needs a tag file.");
+    return syncUserTags(db, username, userTagsFile);
+  },
 };
 
 async function syncCollection({ db, bgg, username, privateInfo }: BggSyncOptions) {
@@ -173,26 +187,14 @@ async function syncPlays({ db, bgg, username }: BggSyncOptions) {
   };
 }
 
-/** Refreshes the games of the user's collection and plays: games with no details first. */
-async function syncThings({ db, bgg, username, thingsLimit }: BggSyncOptions) {
+/**
+ * Refreshes game details for all games in `bgg.games`: games with no details first, then the
+ * oldest. A nightly limit spreads the work over many runs.
+ */
+async function syncThings({ db, bgg, thingsLimit }: BggSyncOptions) {
   const rows = await db
     .select({ bggId: games.bggId })
     .from(games)
-    .where(
-      or(
-        inArray(
-          games.bggId,
-          db
-            .select({ bggId: collectionItems.bggId })
-            .from(collectionItems)
-            .where(eq(collectionItems.username, username)),
-        ),
-        inArray(
-          games.bggId,
-          db.select({ bggId: plays.bggId }).from(plays).where(eq(plays.username, username)),
-        ),
-      ),
-    )
     .orderBy(sql`${games.detailsSyncedAt} asc nulls first`, games.bggId)
     .limit(thingsLimit ?? DEFAULT_THINGS_LIMIT);
 

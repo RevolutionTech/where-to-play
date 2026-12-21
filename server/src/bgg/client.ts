@@ -127,6 +127,9 @@ export class BggLoginError extends Error {}
 // BGG answers these when it is busy or restarting. A later request usually works.
 const RETRYABLE_STATUSES = new Set([202, 429, 500, 502, 503, 504]);
 
+const GAP_GROWTH_FACTOR = 1.5;
+const MAX_REQUEST_GAP_MS = 15_000;
+
 const PLAYS_PER_PAGE = 100;
 
 export class BggClient {
@@ -135,6 +138,7 @@ export class BggClient {
   private sessionCookie: string | undefined;
   private loginError: BggLoginError | undefined;
   private lastRequestAt = Number.NEGATIVE_INFINITY;
+  private requestGapMs: number;
 
   constructor(options: BggClientOptions) {
     this.options = {
@@ -146,6 +150,7 @@ export class BggClient {
       ...options,
       baseUrl: options.baseUrl ?? BGG_URL,
     };
+    this.requestGapMs = this.options.minRequestGapMs;
   }
 
   async fetchCollection(username: string): Promise<BggCollectionItem[]> {
@@ -319,9 +324,23 @@ export class BggClient {
   }
 
   private async waitForRequestGap() {
-    const gapLeftMs = this.lastRequestAt + this.options.minRequestGapMs - Date.now();
+    const gapLeftMs = this.lastRequestAt + this.requestGapMs - Date.now();
     if (gapLeftMs > 0) await this.options.sleep(gapLeftMs);
     this.lastRequestAt = Date.now();
+  }
+
+  /**
+   * A 429 means the client is too fast. A longer gap for the rest of the client's life keeps a
+   * long run from meeting the same answer again at each request.
+   */
+  private widenRequestGap() {
+    const widenedGapMs = Math.min(
+      Math.round(this.requestGapMs * GAP_GROWTH_FACTOR),
+      MAX_REQUEST_GAP_MS,
+    );
+    if (widenedGapMs <= this.requestGapMs) return;
+    this.requestGapMs = widenedGapMs;
+    console.log(`  The gap between requests is now ${widenedGapMs / 1000} s.`);
   }
 
   private async request(url: string, init: RequestInit = {}): Promise<Response> {
@@ -346,6 +365,7 @@ export class BggClient {
         );
       }
       console.log(`  BGG answered ${response.status}. Waiting ${backoffMs / 1000} s.`);
+      if (response.status === 429) this.widenRequestGap();
       await this.options.sleep(backoffMs);
       backoffMs = Math.min(backoffMs * 2, this.options.maxBackoffMs);
     }

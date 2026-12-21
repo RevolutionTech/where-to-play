@@ -535,13 +535,45 @@ describe("the things job", () => {
     expect(stored.get(SEAFARERS)).toBeNull();
   });
 
-  it("does not refresh games that only other users have", async () => {
+  it("refreshes a game that is in neither the collection nor the plays", async () => {
     await db.insert(games).values({ bggId: CATAN, name: "CATAN" });
 
-    const web = fakeWeb(bggThings());
-    await sync(web, { jobs: ["things"] });
+    const [report] = await sync(fakeWeb(bggThings()), { jobs: ["things"] });
 
-    expect(web.requests).toHaveLength(0);
+    expect(report?.outcome).toBe("succeeded");
+    const [catan] = await db.select().from(games).where(eq(games.bggId, CATAN));
+    expect(catan?.detailsSyncedAt).toBeInstanceOf(Date);
+    expect(catan?.weight).not.toBeNull();
+  });
+
+  it("takes games with no details before the oldest games when the limit is small", async () => {
+    await db.insert(games).values([
+      { bggId: CATAN, name: "CATAN", detailsSyncedAt: new Date("2026-01-01T00:00:00Z") },
+      { bggId: SEAFARERS, name: "Seafarers", detailsSyncedAt: new Date("2025-06-01T00:00:00Z") },
+      { bggId: CODENAMES, name: "Codenames", detailsSyncedAt: null },
+    ]);
+
+    const web = fakeWeb(bggThings());
+    const [report] = await sync(web, { jobs: ["things"], thingsLimit: 2 });
+
+    expect(report?.counts).toEqual({ games: 2 });
+    const refreshedIds = new Set(
+      (await db.select().from(games))
+        .filter(
+          (game) => game.detailsSyncedAt && game.detailsSyncedAt.getTime() > Date.now() - 60_000,
+        )
+        .map((game) => game.bggId),
+    );
+    expect(refreshedIds).toEqual(new Set([CODENAMES, SEAFARERS]));
+  });
+
+  it("does not run the tags job when no job is named", async () => {
+    await db.insert(users).values({ username: "organizer" });
+    const web = fakeWeb(bggCollection(), bggPlays(), bggThings());
+
+    await sync(web, { userTagsFile: "/nonexistent/bgg-tags-user.json" });
+
+    expect((await runRows()).map((run) => run.job)).toEqual(["collection", "plays", "things"]);
   });
 
   it("keeps the batches that it saved when a later batch fails", async () => {
