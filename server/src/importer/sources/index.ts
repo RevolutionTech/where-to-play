@@ -6,6 +6,7 @@ import { fetchCardboardConnectLibrary } from "./cardboard-connect";
 import { fetchCsv } from "./csv";
 import { fetchGoogleSheet } from "./google-sheet";
 import { fetchJsonApi } from "./json-api";
+import { fetchPdf } from "./pdf";
 import { fetchTabletopEventsLibrary } from "./tabletop-events";
 import { fetchWebPage } from "./web-page";
 
@@ -71,6 +72,8 @@ async function fetchFromSource(
       });
     case "json_api":
       return fetchJsonApi(sourceConfig as SourceConfigByKind["json_api"], context);
+    case "pdf":
+      return fetchPdf(sourceConfig as SourceConfigByKind["pdf"], context);
     case "web_page":
       return fetchWebPage(sourceConfig as SourceConfigByKind["web_page"], context);
   }

@@ -13,6 +13,7 @@ import {
 } from "../db/schema";
 import { testDatabaseUrl } from "../test/database";
 import { fakeWeb, noSleep, type Route } from "../test/fake-web";
+import { buildPdf, type PdfText } from "../test/pdf";
 import { syncBggTags } from "./bgg-tags";
 import { importCollections } from "./import-collections";
 
@@ -907,6 +908,105 @@ describe("importing a CSV file", () => {
 
     expect(report).toMatchObject({ outcome: "failed", reason: expect.stringContaining('"Game"') });
     expect(await gamesIn("pub")).toEqual(["Azul"]);
+  });
+});
+
+describe("importing a PDF file", () => {
+  const pdfUrl = "https://cafe.example/game-library.pdf";
+
+  function pdfFile(pages: PdfText[][]): Route {
+    return (url) => (url.href === pdfUrl ? new Response(buildPdf(pages)) : undefined);
+  }
+
+  const name = (text: string, x: number, y: number): PdfText => ({ text, x, y, fontSize: 10.44 });
+  const heading = (text: string, y: number): PdfText => ({ text, x: 50, y, fontSize: 12 });
+
+  it("joins the pieces of one name that touch on a line", async () => {
+    await addCollection("cafe", "pdf", { url: pdfUrl });
+    await addGame("Ticket to Ride", 9209);
+    await addGame("Catan Junior", 1);
+    const web = fakeWeb(
+      pdfFile([
+        [
+          name("T", 50, 700),
+          name("icket to Ride", 56.4, 700.1),
+          name("Catan", 50, 680),
+          name(" ", 77.9, 680),
+          name("Junior", 83, 680.1),
+        ],
+      ]),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
+    expect(await gamesIn("cafe")).toEqual(["Catan Junior", "Ticket to Ride"]);
+  });
+
+  it("reads two columns on the same row as two names", async () => {
+    await addCollection("cafe", "pdf", { url: pdfUrl });
+    await addGame("Azul", 230802);
+    await addGame("Wingspan", 266192);
+    const web = fakeWeb(
+      pdfFile([[name("Azul", 50, 700), name("Wingspan", 300, 700)]]),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
+    expect(await gamesIn("cafe")).toEqual(["Azul", "Wingspan"]);
+  });
+
+  it("leaves out the lines outside the font size range", async () => {
+    await addCollection("cafe", "pdf", { url: pdfUrl, fontSize: { min: 10, max: 11 } });
+    await addGame("Azul", 230802);
+    await addGame("Strategy Games", 1);
+    const web = fakeWeb(
+      pdfFile([[heading("Strategy Games", 720), name("Azul", 50, 700)]]),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 1 });
+    expect(await gamesIn("cafe")).toEqual(["Azul"]);
+  });
+
+  it("reads every line as a name when the config has no font size range", async () => {
+    await addCollection("cafe", "pdf", { url: pdfUrl });
+    await addGame("Azul", 230802);
+    await addGame("Strategy Games", 1);
+    const web = fakeWeb(
+      pdfFile([[heading("Strategy Games", 720), name("Azul", 50, 700)]]),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
+    expect(await gamesIn("cafe")).toEqual(["Azul", "Strategy Games"]);
+  });
+
+  it("reads the names on every page", async () => {
+    await addCollection("cafe", "pdf", { url: pdfUrl });
+    await addGame("Azul", 230802);
+    await addGame("Wingspan", 266192);
+    const web = fakeWeb(
+      pdfFile([[name("Azul", 50, 700)], [name("Wingspan", 50, 700)]]),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
+    expect(await gamesIn("cafe")).toEqual(["Azul", "Wingspan"]);
   });
 });
 

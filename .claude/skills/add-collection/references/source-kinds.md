@@ -11,6 +11,7 @@ How to recognize each source kind, and how to find the values of its `sourceConf
 | `google_sheet` | `docs.google.com/spreadsheets/d/<id>` | No |
 | `csv` | A CSV file; a Google Sheet link with `/d/e/2PACX-...` and `output=csv`, often seen in network requests | Only with `bggIdColumn` |
 | `json_api` | Any page that loads the whole list in one JSON response | Only with `bggIdPath` |
+| `pdf` | A link to a `.pdf` file whose text you can select, with one game name on each line | No |
 | `web_page` | A page (or a list of pages with "next" links) whose HTML from `curl` has the game names in it | No |
 
 ## bgg_collection
@@ -118,3 +119,16 @@ See `docs/decisions/0008-json-api-source.md`.
 - An attribute must match its whole value, except `class`, which matches one class of the element. A list of values matches any one of them, for example `{ "class": ["game", "expansion"] }`.
 - Prefer attributes that describe the content (`role`, `aria-label`, semantic class names) to generated class names (`css-1x2y3z`), which change when the site is built again.
 - If the list has more than one page, add a `nextPageRule` that selects the link to the next page, for example `{ "element": "a", "attributes": { "rel": "next" } }`. The source follows that link, with 1 second between pages, until a page has none. A list whose pages have no "next" link (only page numbers, or "load more" with JavaScript) does not fit as it is.
+
+## pdf
+
+```json
+{ "url": "https://example.com/game-library.pdf", "fontSize": { "min": 10.2, "max": 10.8 } }
+```
+
+See `docs/decisions/0015-pdf-source.md`.
+
+- Each line of text is one game name. A PDF with player counts or prices on the same line as the name does not fit as it is.
+- A scanned PDF (an image of text) does not fit. Try to select text in the PDF: if you cannot, skip it.
+- `fontSize` is optional. It keeps only the lines whose font size, in points, is in the range. Use it to leave out headings and notes.
+- To find the sizes, run `pnpm exec tsx scripts/preview-sources.ts <list.json> --names` without `fontSize`. Headings and notes show in the list. Then read the font sizes of the names and of the headings with `unpdf` (`getTextContent()` gives each item's `transform`; the font size is `Math.hypot(transform[2], transform[3])`), and set a range that holds only the names.
