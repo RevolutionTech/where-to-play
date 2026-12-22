@@ -282,6 +282,7 @@ export const sourceKind = whereToPlay.enum("source_kind", [
   "csv",
   "google_sheet",
   "json_api",
+  "notion_database",
   "pdf",
   "tabletop_events",
   "web_page",
@@ -316,6 +317,8 @@ export type SourceConfigByKind = {
     // Reads a paged API: requests the URL with this query parameter set to start, start + 1, and so on, until a page has no items.
     pagination?: { param: string; start: number };
   };
+  // A public Notion link to a database view, with ?v=<view id>. A notion.site link or an /ebd/ embed link both work.
+  notion_database: { url: string };
   // Each line of text is one game name. fontSize keeps only the lines in this range, in points, to leave out headings.
   pdf: { url: string; fontSize?: { min: number; max: number } };
   tabletop_events: { username: string; libraryId: string };

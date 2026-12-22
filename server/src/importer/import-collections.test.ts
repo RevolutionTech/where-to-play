@@ -1083,6 +1083,194 @@ describe("importing a PDF file", () => {
   });
 });
 
+describe("importing a Notion database", () => {
+  const viewUrl =
+    "https://cafe.notion.site/ebd/27623f06b11e4d868d6827184cd38a2a?v=227524856b9f8060ab4b000c31bbf8a7";
+  const viewId = "22752485-6b9f-8060-ab4b-000c31bbf8a7";
+  const propertyFilter = {
+    property: ";muV",
+    filter: { operator: "relation_contains", value: { type: "exact", value: "games-page" } },
+  };
+  const queryFilter = {
+    operator: "and",
+    filters: [{ property: "c_ST", filter: { operator: "enum_is" } }],
+  };
+
+  function notionView(): Route {
+    return (url, init) => {
+      if (url.href !== "https://cafe.notion.site/api/v3/syncRecordValuesMain") return undefined;
+      const requested = JSON.parse(String(init.body)).requests[0].pointer;
+      if (requested.table !== "collection_view" || requested.id !== viewId) {
+        return Response.json({ recordMap: {} });
+      }
+      return Response.json({
+        recordMap: {
+          collection_view: {
+            [viewId]: {
+              spaceId: "space-1",
+              value: {
+                value: {
+                  id: viewId,
+                  format: {
+                    property_filters: [{ id: "f1", filter: propertyFilter }],
+                    collection_pointer: { id: "collection-1", table: "collection" },
+                  },
+                  query2: { filter: queryFilter },
+                },
+              },
+            },
+          },
+        },
+      });
+    };
+  }
+
+  type FakeRow = { id: string; title?: (string | string[][])[][]; alive?: boolean };
+
+  /** Answers with the rows only when the request carries both filters of the view. */
+  function notionRows(rows: FakeRow[], { hasMore = false } = {}): Route {
+    return (url, init) => {
+      if (url.href !== "https://cafe.notion.site/api/v3/queryCollection") return undefined;
+      const body = JSON.parse(String(init.body));
+      const hasViewFilters =
+        body.collection.id === "collection-1" &&
+        body.collection.spaceId === "space-1" &&
+        JSON.stringify(body.loader.filter) ===
+          JSON.stringify({ operator: "and", filters: [propertyFilter, queryFilter] });
+      const visibleRows = hasViewFilters ? rows : [];
+      return Response.json({
+        result: {
+          type: "reducer",
+          reducerResults: {
+            collection_group_results: {
+              type: "results",
+              blockIds: visibleRows.map((row) => row.id),
+              hasMore,
+            },
+          },
+        },
+        recordMap: {
+          block: Object.fromEntries(
+            visibleRows.map(({ id, title, alive }) => [
+              id,
+              { value: { value: { id, alive, properties: title && { title } } } },
+            ]),
+          ),
+        },
+      });
+    };
+  }
+
+  it("imports the titles of the rows that the view shows", async () => {
+    await addCollection("cafe", "notion_database", { url: viewUrl });
+    await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    const web = fakeWeb(
+      notionView(),
+      notionRows([
+        { id: "row-1", title: [["Azul"]] },
+        { id: "row-2", title: [["Catan"]] },
+      ]),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
+    expect(await gamesIn("cafe")).toEqual(["Azul", "Catan"]);
+  });
+
+  it("joins the text segments of a title", async () => {
+    await addCollection("cafe", "notion_database", { url: viewUrl });
+    await addGame("Ticket to Ride", 9209);
+    const web = fakeWeb(
+      notionView(),
+      notionRows([{ id: "row-1", title: [["Ticket "], ["to Ride", [["b"]]]] }]),
+      bggLogin,
+      bggAddTag,
+    );
+
+    await importWith(web);
+
+    expect(await gamesIn("cafe")).toEqual(["Ticket to Ride"]);
+  });
+
+  it("leaves out deleted rows and rows without a title", async () => {
+    await addCollection("cafe", "notion_database", { url: viewUrl });
+    await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    const web = fakeWeb(
+      notionView(),
+      notionRows([
+        { id: "row-1", title: [["Azul"]] },
+        { id: "row-2", title: [["Catan"]], alive: false },
+        { id: "row-3" },
+      ]),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 1 });
+    expect(await gamesIn("cafe")).toEqual(["Azul"]);
+  });
+
+  it("fails when the link has no view ID", async () => {
+    await addCollection("cafe", "notion_database", {
+      url: "https://cafe.notion.site/27623f06b11e4d868d6827184cd38a2a",
+    });
+    const web = fakeWeb(notionView(), notionRows([{ id: "row-1", title: [["Azul"]] }]));
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "failed", reason: expect.stringContaining("?v=") });
+  });
+
+  it("fails, and keeps the collection's games, when the view is not public", async () => {
+    const collection = await addCollection("cafe", "notion_database", {
+      url: "https://cafe.notion.site/27623f06b11e4d868d6827184cd38a2a?v=00000000000000000000000000000000",
+    });
+    const azul = await addGame("Azul", 230802);
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
+    const web = fakeWeb(notionView(), notionRows([]));
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "failed", reason: expect.stringContaining("public") });
+    expect(await gamesIn("cafe")).toEqual(["Azul"]);
+  });
+
+  it("fails when the response has more rows than it holds", async () => {
+    await addCollection("cafe", "notion_database", { url: viewUrl });
+    const web = fakeWeb(
+      notionView(),
+      notionRows([{ id: "row-1", title: [["Azul"]] }], { hasMore: true }),
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringContaining("more rows"),
+    });
+  });
+
+  it("fails when Notion answers with an error", async () => {
+    await addCollection("cafe", "notion_database", { url: viewUrl });
+    const web = fakeWeb(notionView(), (url) =>
+      url.pathname === "/api/v3/queryCollection"
+        ? new Response("Forbidden", { status: 403 })
+        : undefined,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "failed", reason: expect.stringContaining("403") });
+  });
+});
+
 describe("reporting a failed source", () => {
   it("leaves the API key out of the reason, because workflow logs are public", async () => {
     await addCollection("gamescape", "google_sheet", {

@@ -11,6 +11,7 @@ How to recognize each source kind, and how to find the values of its `sourceConf
 | `google_sheet` | `docs.google.com/spreadsheets/d/<id>` | No |
 | `csv` | A CSV file; a Google Sheet link with `/d/e/2PACX-...` and `output=csv`, often seen in network requests | Only with `bggIdColumn` |
 | `json_api` | Any page that loads the list in one JSON response, or in pages that a page number selects | Only with `bggIdPath` |
+| `notion_database` | A `notion.site` page, or an `/ebd/` iframe; requests to `/api/v3/queryCollection` | No |
 | `pdf` | A link to a `.pdf` file whose text you can select, with one game name on each line | No |
 | `web_page` | A page (or a list of pages with "next" links) whose HTML from `curl` has the game names in it | No |
 
@@ -121,6 +122,18 @@ See `docs/decisions/0008-json-api-source.md`.
 - An attribute must match its whole value, except `class`, which matches one class of the element. A list of values matches any one of them, for example `{ "class": ["game", "expansion"] }`.
 - Prefer attributes that describe the content (`role`, `aria-label`, semantic class names) to generated class names (`css-1x2y3z`), which change when the site is built again.
 - If the list has more than one page, add a `nextPageRule` that selects the link to the next page, for example `{ "element": "a", "attributes": { "rel": "next" } }`. The source follows that link, with 1 second between pages, until a page has none. A list whose pages have no "next" link (only page numbers, or "load more" with JavaScript) does not fit as it is.
+
+## notion_database
+
+```json
+{ "url": "https://example.notion.site/ebd/27623f06b11e4d868d6827184cd38a2a?v=227524856b9f8060ab4b000c31bbf8a7" }
+```
+
+See `docs/decisions/0016-notion-database-source.md`.
+
+- The link must have `?v=<view id>`. Open the right view tab in the browser: the `v=` value in the address is the view ID.
+- The importer reads exactly the rows that the view's filters allow. Pick a view that shows only games. If every view shows other items too (for example video games), the source does not fit as it is.
+- The name of a game is the title property of its row.
 
 ## pdf
 
