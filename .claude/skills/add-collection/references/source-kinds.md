@@ -118,9 +118,11 @@ See `docs/decisions/0008-json-api-source.md`.
 ```
 
 - The importer reads the HTML that the server sends, with a browser User-Agent. It does not run JavaScript. If `curl` does not show the names, this source does not fit.
-- Each rule selects elements inside the elements that the rule before it selected. The text of each element that the last rule selects is one game name. So the last rule must select elements that contain only the name: no price, no description, no player count.
+- Each rule selects elements inside the elements that the rule before it selected. The text of each element that the last rule selects is one game name. So the last rule must select elements that contain only the name: no price, no description, no player count. If the extra text is in a child element, use `removeRule` instead (see below).
 - An attribute must match its whole value, except `class`, which matches one class of the element. A list of values matches any one of them, for example `{ "class": ["game", "expansion"] }`.
+- `element` accepts any CSS selector, including pseudo-classes such as `:not()` and `:has()`, for example `p:has(> strong)` or `li:not(.sold-out)`.
 - Prefer attributes that describe the content (`role`, `aria-label`, semantic class names) to generated class names (`css-1x2y3z`), which change when the site is built again.
+- If the element with the name also holds extra text in a child element (a shelf code, a price), set `removeRule` to a scraper rule that selects that child, for example `{ "element": "strong" }`. The source removes the matches before it reads the name. See `docs/decisions/0017-web-page-remove-rule.md`.
 - If the list has more than one page, add a `nextPageRule` that selects the link to the next page, for example `{ "element": "a", "attributes": { "rel": "next" } }`. The source follows that link, with 1 second between pages, until a page has none. A list whose pages have no "next" link (only page numbers, or "load more" with JavaScript) does not fit as it is.
 
 ## notion_database
