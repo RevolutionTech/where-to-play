@@ -313,6 +313,8 @@ export type SourceConfigByKind = {
     where?: JsonApiCondition[];
     // Sends a POST with these fields as a form body, for APIs that return the list only to a form.
     form?: Record<string, string>;
+    // Reads a paged API: requests the URL with this query parameter set to start, start + 1, and so on, until a page has no items.
+    pagination?: { param: string; start: number };
   };
   // Each line of text is one game name. fontSize keeps only the lines in this range, in points, to leave out headings.
   pdf: { url: string; fontSize?: { min: number; max: number } };

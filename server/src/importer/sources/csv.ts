@@ -1,6 +1,7 @@
 import { parse } from "csv-parse/sync";
 import type { SourceConfigByKind } from "../../db/schema";
 import { ensureOk, type Fetch } from "../../http";
+import { toBggId } from "./bgg-id";
 import type { SourceGame } from "./index";
 
 /** Reads a CSV file with one header row. See docs/decisions/0010-csv-source.md. */
@@ -26,14 +27,4 @@ export async function fetchCsv(
       name: row[nameIndex] ?? "",
       bggId: bggIdIndex === undefined ? null : toBggId(row[bggIdIndex] ?? ""),
     }));
-}
-
-// Sheets often hold a link to the game's BGG page instead of its ID.
-function toBggId(value: string) {
-  const text = value.trim();
-  const id = /^\d+$/.test(text)
-    ? text
-    : text.match(/boardgamegeek\.com\/boardgame(?:expansion)?\/(\d+)/)?.[1];
-  const bggId = Number(id);
-  return Number.isInteger(bggId) && bggId > 0 ? bggId : null;
 }

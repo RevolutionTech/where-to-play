@@ -857,6 +857,79 @@ describe("importing a JSON API", () => {
     expect(report).toMatchObject({ outcome: "failed", reason: expect.stringContaining('"games"') });
     expect(await gamesIn("library")).toEqual(["Azul"]);
   });
+
+  it("reads every page of a paged API until the first empty page, and keeps the other query parameters", async () => {
+    await addCollection("library", "json_api", {
+      url: "https://library.example/api/records?view=abc",
+      itemsPath: "rows",
+      namePath: "title",
+      pagination: { param: "page", start: 0 },
+    });
+    await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    await addGame("Root", 237182);
+    const pages: Record<string, unknown[]> = {
+      "0": [{ title: "Azul" }, { title: "Catan" }],
+      "1": [{ title: "Root" }],
+    };
+    const web = fakeWeb(
+      (url) =>
+        url.origin + url.pathname === "https://library.example/api/records" &&
+        url.searchParams.get("view") === "abc"
+          ? Response.json({ rows: pages[url.searchParams.get("page") ?? ""] ?? [] })
+          : undefined,
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 3 });
+    expect(await gamesIn("library")).toEqual(["Azul", "Catan", "Root"]);
+  });
+
+  it("reads a link to the game's BGG page in the BGG ID field", async () => {
+    await addCollection("library", "json_api", {
+      url: "https://library.example/api/games",
+      namePath: "name",
+      bggIdPath: "link",
+    });
+    const web = fakeWeb(
+      jsonApi("https://library.example/api/games", [
+        { name: "Blank Slate", link: "https://boardgamegeek.com/boardgame/254188/blank-slate" },
+      ]),
+      bggThings({ bggId: 254188, name: "Blank Slate" }),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 1 });
+    expect(await gamesIn("library")).toEqual(["Blank Slate"]);
+  });
+
+  it("fails, and keeps the collection's games, when the API ignores the page parameter", async () => {
+    const collection = await addCollection("library", "json_api", {
+      url: "https://library.example/api/records",
+      itemsPath: "rows",
+      namePath: "title",
+      pagination: { param: "page", start: 0 },
+    });
+    const azul = await addGame("Azul", 230802);
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
+    const web = fakeWeb((url) =>
+      url.pathname === "/api/records" ? Response.json({ rows: [{ title: "Azul" }] }) : undefined,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringContaining("page limit"),
+    });
+    expect(await gamesIn("library")).toEqual(["Azul"]);
+  });
 });
 
 describe("importing a CSV file", () => {

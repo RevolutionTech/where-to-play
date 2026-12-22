@@ -10,7 +10,7 @@ How to recognize each source kind, and how to find the values of its `sourceConf
 | `airtable_shared_page` | `airtable.com/app.../shr...` | No |
 | `google_sheet` | `docs.google.com/spreadsheets/d/<id>` | No |
 | `csv` | A CSV file; a Google Sheet link with `/d/e/2PACX-...` and `output=csv`, often seen in network requests | Only with `bggIdColumn` |
-| `json_api` | Any page that loads the whole list in one JSON response | Only with `bggIdPath` |
+| `json_api` | Any page that loads the list in one JSON response, or in pages that a page number selects | Only with `bggIdPath` |
 | `pdf` | A link to a `.pdf` file whose text you can select, with one game name on each line | No |
 | `web_page` | A page (or a list of pages with "next" links) whose HTML from `curl` has the game names in it | No |
 
@@ -100,7 +100,9 @@ See `docs/decisions/0008-json-api-source.md`.
 - Paths are object keys joined by dots (`shelf.code`). They have no array indexes or wildcards.
 - Use `where` to leave out items that the location does not have for play, for example games that it only sells, or games that it sold or lost. Look for a field such as a copy count or a status. Keep games that are archived, in storage, or checked out: the location still owns them, and a player can ask for them.
 - Use `form` when the API returns the list only to a POST with form fields, for example `{ "post": "location_id=1&search=" }`. Copy the fields from the request in the browser's network requests. With `form`, the source sends a POST; without it, a GET.
-- The source makes one request. It has no pagination, no request headers, and no condition other than `greaterThan`. If the API needs one of these, see "When no source kind fits" in `SKILL.md`. Before you decide that the API has pages, try parameters that return everything, for example `?per_page=1000`, `?limit=10000`, or `?all=1`.
+- `bggIdPath` can hold a BGG ID or a link to the game on BoardGameGeek.
+- Use `pagination` when the API returns a few items for each request and takes a page number in the query string, for example `{ "param": "page", "start": 0 }`. The source requests the URL with `param` set to `start`, then `start + 1`, and so on. It stops at the first page with no items. It waits 1 second between requests. It fails after 500 pages. Set `start` to the first page number that the API accepts (0 or 1). `url` can have other query parameters. The source keeps them.
+- Without `pagination`, the source makes one request. It has no request headers and no condition other than `greaterThan`. If the API needs one of these, see "When no source kind fits" in `SKILL.md`. Before you decide that the API has pages, try parameters that return everything, for example `?per_page=1000`, `?limit=10000`, or `?all=1`.
 
 ## web_page
 
