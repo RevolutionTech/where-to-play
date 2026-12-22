@@ -92,8 +92,9 @@
     });
   }
 
-  // A tag with characters such as "&" links to /geektag.php, which has no /page/N path. Its next
-  // page is the link that the page marks as next. The count check finds a page that it misses.
+  // A tag with characters such as "&" links to /geektag.php, which has no /page/N path. It pages
+  // with the `pageID` query parameter, and its "Next" link has no `rel="next"` to find. The count
+  // check finds a page that the script misses.
   async function readTagGames({ tag, href, gameCount }) {
     const isGeektag = new URL(href, window.location.origin).pathname === "/geektag.php";
     const firstUrl = new URL(href, window.location.origin);
@@ -105,14 +106,17 @@
       for (const bggId of readBggIds(page, tag)) bggIds.add(bggId);
       // A page past the last one can list no games, or repeat the last page.
       if (bggIds.size === knownCount) break;
-      const nextLink = page.querySelector('a[rel="next"]');
-      if (!isGeektag) url = `${firstUrl.origin}${firstUrl.pathname}/page/${pageNumber + 1}`;
-      else url = nextLink ? new URL(nextLink.getAttribute("href"), firstUrl).href : null;
+      if (isGeektag) {
+        const nextUrl = new URL(firstUrl);
+        nextUrl.searchParams.set("pageID", String(pageNumber + 1));
+        url = nextUrl.href;
+      } else {
+        url = `${firstUrl.origin}${firstUrl.pathname}/page/${pageNumber + 1}`;
+      }
     }
     if (bggIds.size !== gameCount) {
       throw new Error(
-        `The tag "${tag}" has ${gameCount} games on BGG, but the script found ${bggIds.size}.` +
-          (isGeektag ? " Its pages may have a next link that the script cannot follow." : ""),
+        `The tag "${tag}" has ${gameCount} games on BGG, but the script found ${bggIds.size}.`,
       );
     }
     return [...bggIds].sort((a, b) => a - b);
