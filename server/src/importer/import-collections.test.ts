@@ -495,6 +495,43 @@ describe("importing a web page", () => {
     expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
     expect(await gamesIn("guildhouse")).toEqual(["Azul", "Catan"]);
   });
+
+  it("removes the elements that the remove rule selects from each name", async () => {
+    await addCollection("shelf-cafe", "web_page", {
+      url: "https://shelf-cafe.example/games",
+      scraperRules: [{ element: "p" }],
+      removeRule: { element: "strong" },
+    });
+    await addGame("5 Minute Dungeon", 207830);
+    await addGame("Catan", 13);
+    const html = `<p>5 Minute Dungeon<strong> (R4)</strong></p><p>Catan <strong>(1A)</strong></p>`;
+
+    const [report] = await importWith(
+      fakeWeb(webPage("https://shelf-cafe.example/games", html), bggLogin, bggAddTag),
+    );
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
+    expect(await gamesIn("shelf-cafe")).toEqual(["5 Minute Dungeon", "Catan"]);
+  });
+
+  it("selects elements with CSS pseudo-classes in element", async () => {
+    await addCollection("shelf-cafe", "web_page", {
+      url: "https://shelf-cafe.example/games",
+      scraperRules: [{ element: "p:has(> strong)" }],
+      removeRule: { element: "strong" },
+    });
+    await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    const html = `<p>Not a game</p><p>Azul <strong>(I1 + W6)</strong></p><p>Catan <strong>(1B)</strong></p>`;
+
+    const [report] = await importWith(
+      fakeWeb(webPage("https://shelf-cafe.example/games", html), bggLogin, bggAddTag),
+    );
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
+    expect(await gamesIn("shelf-cafe")).toEqual(["Azul", "Catan"]);
+  });
+
   it("reads each page that the next page rule links to", async () => {
     await addCollection("cafe", "web_page", {
       url: "https://cafe.example/games",

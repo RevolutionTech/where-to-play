@@ -15,10 +15,11 @@ const PAGE_GAP_MS = 1000;
 /**
  * Each scraper rule selects elements inside the elements that the rule before it selected. The
  * text of each element that the last rule selects is one game name. With a next page rule, the
- * games of each following page are read too.
+ * games of each following page are read too. With a remove rule, the source removes the matching
+ * child elements from each element before it reads the name.
  */
 export async function fetchWebPage(
-  { url, scraperRules, nextPageRule }: SourceConfigByKind["web_page"],
+  { url, scraperRules, nextPageRule, removeRule }: SourceConfigByKind["web_page"],
   { fetch, sleep }: { fetch: Fetch; sleep: Sleep },
 ): Promise<SourceGame[]> {
   const sourceGames: SourceGame[] = [];
@@ -37,6 +38,7 @@ export async function fetchWebPage(
     let selected = $.root().children();
     for (const rule of scraperRules) selected = selected.find(toCssSelector(rule));
     for (const element of selected.toArray()) {
+      if (removeRule) $(element).find(toCssSelector(removeRule)).remove();
       sourceGames.push({ name: $(element).text().replace(/\s+/g, " "), bggId: null });
     }
 
