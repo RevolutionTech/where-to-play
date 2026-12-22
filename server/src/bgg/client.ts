@@ -79,6 +79,11 @@ export type BggPlay = {
   playedOn: string | null;
   quantity: number;
   location: string | null;
+  /**
+   * The number of `<player>` elements in the play's `<players>` list, including the user who logged
+   * the play. Null when BGG sends no `<players>` list, which means unknown.
+   */
+  playerCount: number | null;
 };
 
 export type BggSearchResult = {
@@ -116,9 +121,18 @@ const xmlParser = new XMLParser({
   parseAttributeValue: false,
   htmlEntities: true,
   isArray: (tagName) =>
-    ["item", "name", "rank", "error", "link", "poll", "results", "result", "play"].includes(
-      tagName,
-    ),
+    [
+      "item",
+      "name",
+      "rank",
+      "error",
+      "link",
+      "poll",
+      "results",
+      "result",
+      "play",
+      "player",
+    ].includes(tagName),
 });
 
 /** BGG refused the login, so no tag change can succeed until a new client logs in. */
@@ -448,7 +462,15 @@ function toPlay(play: XmlItem): BggPlay {
     playedOn: validDate(attributes.date),
     quantity: Number(attributes.quantity) || 1,
     location: attributes.location || null,
+    playerCount: countPlayers(play.players),
   };
+}
+
+function countPlayers(players: unknown): number | null {
+  if (typeof players !== "object" || players === null) return null;
+  const count = asArray((players as XmlItem).player as XmlItem[] | undefined).length;
+  // The database requires a positive count, and a list with no players tells no more than no list.
+  return count > 0 ? count : null;
 }
 
 /** BGG writes "0000-00-00" for a missing date, and lets people enter dates that do not exist. */

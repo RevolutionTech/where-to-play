@@ -7,7 +7,10 @@
 		</item>
 		<comments>Close game</comments>
 		<players>
-			<player username="" userid="0" name="Alex" startposition="" color="" score="10" new="0" rating="0" win="1" />
+			<player username="organizer" userid="1" name="Organizer" startposition="" color="" score="10" new="0" rating="0" win="1" />
+			<player username="" userid="0" name="Alex" startposition="" color="" score="8" new="0" rating="0" win="0" />
+			<player username="" userid="0" name="Sam" startposition="" color="" score="6" new="0" rating="0" win="0" />
+			<player username="" userid="0" name="Jo" startposition="" color="" score="4" new="0" rating="0" win="0" />
 		</players>
 	</play>
 	<play id="5002" date="0000-00-00" quantity="1" length="0" incomplete="0" nowinstats="0" location="">
@@ -23,5 +26,8 @@
 				<subtype value="boardgameexpansion" />
 			</subtypes>
 		</item>
+		<players>
+			<player username="organizer" userid="1" name="Organizer" startposition="" color="" score="0" new="0" rating="0" win="0" />
+		</players>
 	</play>
 </items>

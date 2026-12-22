@@ -6,7 +6,7 @@ Status: accepted (2026-12-20)
 
 bg-shortlist reads the `bgg` schema ([0011](0011-shared-bgg-schema.md)). The tables for game details, a user's collection, and a user's plays were empty. The weekly importer fills only the games of the public collections.
 
-BGG gives the data through its XML API. The collection of one user needs two requests, because BGG splits games and expansions. A user's plays come in pages of 100. Private collection fields (inventory location and acquisition date) need a signed-in session. The API token alone does not give them. BGG refuses logins from GitHub-hosted runners ([0007](0007-bgg-tag-sync.md)).
+BGG gives the data through its XML API. The collection of one user needs two requests, because BGG splits games and expansions. A user's plays come in pages of 100. Each play stores `player_count`, the number of players in its list (the user who logged it included). It is null when BGG sends no player list, which means unknown. The plays job rewrites it on each run, so one run also fills it for old plays. Private collection fields (inventory location and acquisition date) need a signed-in session. The API token alone does not give them. BGG refuses logins from GitHub-hosted runners ([0007](0007-bgg-tag-sync.md)).
 
 ## Decision
 
