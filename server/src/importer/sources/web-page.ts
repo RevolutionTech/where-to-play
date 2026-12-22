@@ -5,7 +5,7 @@ import type { SourceGame } from "./index";
 
 // Some sites refuse requests that do not look like they come from a browser, and some refuse
 // browser versions that they consider too old.
-const BROWSER_USER_AGENT =
+export const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
 
 // Stops a list whose "next" links never end, for example a calendar or a broken pager.

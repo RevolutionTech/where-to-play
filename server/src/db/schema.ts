@@ -279,6 +279,7 @@ export const sourceKind = whereToPlay.enum("source_kind", [
   "csv",
   "google_sheet",
   "json_api",
+  "pdf",
   "tabletop_events",
   "web_page",
 ]);
@@ -310,6 +311,8 @@ export type SourceConfigByKind = {
     // Sends a POST with these fields as a form body, for APIs that return the list only to a form.
     form?: Record<string, string>;
   };
+  // Each line of text is one game name. fontSize keeps only the lines in this range, in points, to leave out headings.
+  pdf: { url: string; fontSize?: { min: number; max: number } };
   tabletop_events: { username: string; libraryId: string };
   // nextPageRule selects the link to the next page of a list that has more than one page.
   web_page: { url: string; scraperRules: ScraperRule[]; nextPageRule?: ScraperRule };
