@@ -120,6 +120,13 @@
       "when": 1797902717247,
       "tag": "0016_black_robbie_robertson",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797909471235,
+      "tag": "0017_brave_black_knight",
+      "breakpoints": true
     }
   ]
 }
