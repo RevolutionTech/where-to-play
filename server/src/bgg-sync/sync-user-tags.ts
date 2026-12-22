@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { eq } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 import { chunk } from "../chunk";
 import type { Database } from "../db/client";
-import { gameTags, users } from "../db/schema";
+import { collections, gameTags, users } from "../db/schema";
 import { storedBggIds } from "../importer/import-collections";
 import type { SyncJobOutcome } from "./run-job";
 
@@ -15,7 +15,6 @@ export type UserTagExport = {
   sha256: string;
 };
 
-const COLLECTION_TAG_PREFIX = "collection:-";
 const ROWS_PER_STATEMENT = 500;
 
 /**
@@ -30,31 +29,39 @@ export async function syncUserTags(
 ): Promise<SyncJobOutcome> {
   const tagExport = readUserTagExport(filePath, username);
 
-  // Collection tags belong to Where to Play and are in `where_to_play.collection_games`.
-  const rowKeys = new Map<string, { bggId: number; tag: string }>();
-  for (const { tag, bggIds } of tagExport.tags) {
-    if (tag.toLowerCase().startsWith(COLLECTION_TAG_PREFIX)) continue;
-    for (const bggId of bggIds) rowKeys.set(`${bggId}\n${tag}`, { bggId, tag });
-  }
-  const wantedRows = [...rowKeys.values()];
+  const { rows, skippedBggIds } = await db.transaction(async (tx) => {
+    // Where to Play owns the tags of its collections, and `where_to_play.collection_games` has them
+    // already. The query runs in this transaction, so the rule and the write see the same collections.
+    const collectionTagRows = await tx
+      .select({ bggTag: collections.bggTag })
+      .from(collections)
+      .where(isNotNull(collections.bggTag));
+    const collectionTags = new Set(collectionTagRows.map((row) => row.bggTag?.toLowerCase()));
 
-  const storedIds = await storedBggIds(db, [...new Set(wantedRows.map((row) => row.bggId))]);
-  const rows = wantedRows
-    .filter((row) => storedIds.has(row.bggId))
-    .map((row) => ({ username, ...row }));
-  const skippedBggIds = [
-    ...new Set(wantedRows.filter((row) => !storedIds.has(row.bggId)).map((row) => row.bggId)),
-  ];
-  if (skippedBggIds.length > 0) {
-    console.log(`  Skipped tagged games that the database lacks: ${skippedBggIds.join(", ")}`);
-  }
+    const rowKeys = new Map<string, { bggId: number; tag: string }>();
+    for (const { tag, bggIds } of tagExport.tags) {
+      if (collectionTags.has(tag.toLowerCase())) continue;
+      for (const bggId of bggIds) rowKeys.set(`${bggId}\n${tag}`, { bggId, tag });
+    }
+    const wantedRows = [...rowKeys.values()];
 
-  await db.transaction(async (tx) => {
+    const storedIds = await storedBggIds(tx, [...new Set(wantedRows.map((row) => row.bggId))]);
+    const rowsToStore = wantedRows
+      .filter((row) => storedIds.has(row.bggId))
+      .map((row) => ({ username, ...row }));
+    const skipped = [
+      ...new Set(wantedRows.filter((row) => !storedIds.has(row.bggId)).map((row) => row.bggId)),
+    ];
+    if (skipped.length > 0) {
+      console.log(`  Skipped tagged games that the database lacks: ${skipped.join(", ")}`);
+    }
+
     await tx.insert(users).values({ username }).onConflictDoNothing();
     await tx.delete(gameTags).where(eq(gameTags.username, username));
-    for (const batch of chunk(rows, ROWS_PER_STATEMENT)) {
+    for (const batch of chunk(rowsToStore, ROWS_PER_STATEMENT)) {
       await tx.insert(gameTags).values(batch);
     }
+    return { rows: rowsToStore, skippedBggIds: skipped };
   });
 
   return {

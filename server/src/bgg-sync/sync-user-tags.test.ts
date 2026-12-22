@@ -6,7 +6,7 @@ import { asc, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { BggClient } from "../bgg/client";
 import { createDatabase } from "../db/client";
-import { games, gameTags, syncRuns, users } from "../db/schema";
+import { collections, games, gameTags, syncRuns, users } from "../db/schema";
 import { testDatabaseUrl } from "../test/database";
 import { fakeWeb, noSleep } from "../test/fake-web";
 import { syncBgg } from "./sync-bgg";
@@ -26,7 +26,9 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.execute(sql`TRUNCATE ${games}, ${users}, ${syncRuns} RESTART IDENTITY CASCADE`);
+  await db.execute(
+    sql`TRUNCATE ${games}, ${users}, ${syncRuns}, ${collections} RESTART IDENTITY CASCADE`,
+  );
   await db.insert(games).values([
     { bggId: CATAN, name: "CATAN" },
     { bggId: CODENAMES, name: "Codenames" },
@@ -63,6 +65,17 @@ async function importTags(path: string) {
   });
   expect(web.requests).toHaveLength(0);
   return reports[0];
+}
+
+async function addCollection(slug: string, bggTag: string) {
+  await db.insert(collections).values({
+    slug,
+    name: slug,
+    kind: "cafe",
+    bggTag,
+    sourceKind: "bgg_collection",
+    sourceConfig: { username: slug },
+  });
 }
 
 async function storedTags() {
@@ -116,15 +129,53 @@ describe("the tags job", () => {
     expect(await storedTags()).toEqual([["organizer", CATAN, "Read-Rules"]]);
   });
 
-  it("drops collection tags", async () => {
+  it("does not store a tag that equals the bgg_tag of a collection", async () => {
+    await addCollection("example-cafe", "Collection:-Example-Cafe");
+
     await importTags(
       writeExport([
-        { tag: "Collection:-Example Cafe", bggIds: [CATAN] },
+        { tag: "Collection:-Example-Cafe", bggIds: [CATAN] },
         { tag: "Read-Rules", bggIds: [CODENAMES] },
       ]),
     );
 
     expect(await storedTags()).toEqual([["organizer", CODENAMES, "Read-Rules"]]);
+  });
+
+  it("does not store a collection tag whose case differs from the bgg_tag", async () => {
+    await addCollection("example-cafe", "Collection:-Example-Cafe");
+
+    await importTags(
+      writeExport([
+        { tag: "COLLECTION:-example-cafe", bggIds: [CATAN] },
+        { tag: "Read-Rules", bggIds: [CODENAMES] },
+      ]),
+    );
+
+    expect(await storedTags()).toEqual([["organizer", CODENAMES, "Read-Rules"]]);
+  });
+
+  it("stores a Collection:- tag that no collection uses", async () => {
+    await addCollection("example-cafe", "Collection:-Example-Cafe");
+
+    await importTags(
+      writeExport([
+        { tag: "Collection:-Example-Cafe", bggIds: [CATAN] },
+        { tag: "Collection:-Added-By-Hand", bggIds: [CODENAMES] },
+      ]),
+    );
+
+    expect(await storedTags()).toEqual([["organizer", CODENAMES, "Collection:-Added-By-Hand"]]);
+  });
+
+  it("does not report a game as skipped when it has only collection tags", async () => {
+    await addCollection("example-cafe", "Collection:-Example-Cafe");
+
+    const report = await importTags(
+      writeExport([{ tag: "Collection:-Example-Cafe", bggIds: [NOT_STORED] }]),
+    );
+
+    expect(report?.skippedBggIds).toEqual([]);
   });
 
   it("fails and keeps the old rows when the file belongs to another user", async () => {
