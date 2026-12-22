@@ -446,6 +446,48 @@ describe("the plays job", () => {
     expect(saved[1]).toMatchObject({ playedOn: null, location: null });
   });
 
+  it("saves the number of players of a play with several players", async () => {
+    await sync(fakeWeb(bggPlays(), bggThings()), { jobs: ["plays"] });
+
+    const [play] = await db.select().from(plays).where(eq(plays.playId, 5001));
+    expect(play?.playerCount).toBe(4);
+  });
+
+  it("saves no player count for a play with no players list", async () => {
+    await sync(fakeWeb(bggPlays(), bggThings()), { jobs: ["plays"] });
+
+    const [play] = await db.select().from(plays).where(eq(plays.playId, 5002));
+    expect(play?.playerCount).toBeNull();
+  });
+
+  it("saves a player count of 1 for a play with only the user who logged it", async () => {
+    await sync(fakeWeb(bggPlays(), bggThings()), { jobs: ["plays"] });
+
+    const [play] = await db.select().from(plays).where(eq(plays.playId, 5003));
+    expect(play?.playerCount).toBe(1);
+  });
+
+  it("saves no player count for a play with an empty players list", async () => {
+    const emptyPlayers = playsPage(1, [7000]).replace("</play>", "<players></players></play>");
+    await sync(fakeWeb(bggPlays([emptyPlayers]), bggThings()), { jobs: ["plays"] });
+
+    const [play] = await db.select().from(plays).where(eq(plays.playId, 7000));
+    expect(play?.playerCount).toBeNull();
+  });
+
+  it("updates the player count of a saved play when BGG changes it", async () => {
+    await sync(fakeWeb(bggPlays(), bggThings()), { jobs: ["plays"] });
+    const withTwoPlayers = fixture("plays.xml").replace(
+      /(<play id="5001"[\s\S]*?<players>)[\s\S]*?(<\/players>)/,
+      '$1<player username="organizer" name="Organizer" /><player username="" name="Alex" />$2',
+    );
+
+    await sync(fakeWeb(bggPlays([withTwoPlayers]), bggThings()), { jobs: ["plays"] });
+
+    const [play] = await db.select().from(plays).where(eq(plays.playId, 5001));
+    expect(play?.playerCount).toBe(2);
+  });
+
   it("adds the game of a play that the database lacks, with its names", async () => {
     await sync(fakeWeb(bggPlays(), bggThings()), { jobs: ["plays"] });
 

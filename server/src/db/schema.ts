@@ -2,6 +2,7 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   date,
   index,
   integer,
@@ -228,8 +229,10 @@ export const plays = bgg.table(
     playedOn: date("played_on"),
     quantity: integer("quantity").notNull().default(1),
     location: text("location"),
+    playerCount: smallint("player_count"),
   },
   (table) => [
+    check("plays_player_count_positive", sql`${table.playerCount} > 0`),
     index("plays_username_idx").on(table.username),
     index("plays_bgg_id_idx").on(table.bggId),
     readableByAuthenticated("plays"),

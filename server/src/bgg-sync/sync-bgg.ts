@@ -175,6 +175,7 @@ async function syncPlays({ db, bgg, username }: BggSyncOptions) {
             playedOn: sql`excluded.played_on`,
             quantity: sql`excluded.quantity`,
             location: sql`excluded.location`,
+            playerCount: sql`excluded.player_count`,
           },
         });
     }
