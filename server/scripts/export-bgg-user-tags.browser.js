@@ -1,5 +1,4 @@
-// Reads the BGG tags of one account, apart from the collection tags, and returns them as JSON text
-// for `pnpm bgg:sync --job tags --file <path>`.
+// Reads the BGG tags of one account and returns them as JSON text for `pnpm bgg:sync --job tags --file <path>`.
 //
 // Run it in a browser tab that is open on https://boardgamegeek.com/tags/user/<username>, signed in
 // to BGG. BGG has no API that lists a user's tags, and its Cloudflare firewall serves the tag pages
@@ -7,10 +6,16 @@
 // and also keeps it in `window.bggUserTagExport.result`. It downloads no file: save the text in a
 // file, for example `server/bgg-tags-user.json`.
 //
+// To save time, the caller can set `window.bggUserTagExportSkipTags` to an array of tag names before
+// the script runs. The script ignores these tags (case ignored) and does not read their pages. Each
+// page takes 2 seconds, and the tags of collections are big. The list only speeds up the export: the
+// import drops the tags of collections itself. Get the list with
+// `select bgg_tag from where_to_play.collections where bgg_tag is not null`. With no list, the
+// script reads all tags.
+//
 // The result is `{ exportedAt, username, tags: [{ tag, bggIds }], sha256 }`. The sha256 covers
 // `JSON.stringify({ username, tags })`. The import checks it to find a damaged copy.
 (async () => {
-  const COLLECTION_TAG_PREFIX = "collection:-";
   // BGG "things" share one ID space, so an RPG item's ID cannot be a board game's ID.
   const THING_LINK =
     /^\/(?:boardgame|boardgameexpansion|boardgameaccessory|rpgitem|videogame)\/(\d+)/;
@@ -22,6 +27,15 @@
     window.location.pathname.match(/^\/tags\/user\/([^/]+)/)?.[1] ?? "",
   );
   if (!username) throw new Error("Open https://boardgamegeek.com/tags/user/<username> first.");
+
+  const skipTags = window.bggUserTagExportSkipTags;
+  if (
+    skipTags !== undefined &&
+    !(Array.isArray(skipTags) && skipTags.every((tag) => typeof tag === "string"))
+  ) {
+    throw new Error("window.bggUserTagExportSkipTags must be an array of strings.");
+  }
+  const skippedTagNames = new Set((skipTags ?? []).map((tag) => tag.toLowerCase()));
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const progress = {
@@ -111,7 +125,7 @@
 
   try {
     const wantedTags = readTagBar(document).filter(
-      ({ tag }) => !tag.toLowerCase().startsWith(COLLECTION_TAG_PREFIX),
+      ({ tag }) => !skippedTagNames.has(tag.toLowerCase()),
     );
     if (wantedTags.length === 0) throw new Error("The page has no tag bar with tags.");
     progress.tagsTotal = wantedTags.length;
