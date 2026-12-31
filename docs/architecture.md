@@ -29,7 +29,11 @@ The server runs on a free serverless tier, and it must be able to move to anothe
 
 ## Game Search
 
-The search page and the game page get game data from the BGG API at request time, through the server. The server adds the public collections that own each game from the database. See [0005](decisions/0005-live-bgg-search.md).
+The search page gets game data from the BGG API at request time, through the server. The server adds the public collections that own each game from the database. See [0005](decisions/0005-live-bgg-search.md).
+
+## Game Page
+
+The game page reads a game from the database when the database has the full details of the game. It calls the BGG API only for other games. See [0023](decisions/0023-game-page-from-database.md).
 
 ## Collection Importer
 

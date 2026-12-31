@@ -7,9 +7,10 @@ import {
   type BggThing,
   bggGameUrl,
   THINGS_PER_REQUEST,
+  toDigitalImplementations,
 } from "../bgg/client";
 import type { Database } from "../db/client";
-import { collectionGames, collections, games } from "../db/schema";
+import { collectionGames, collections, families, gameFamilies, games } from "../db/schema";
 
 /** One thing request gives the thumbnails for one page. */
 export const PAGE_SIZE = THINGS_PER_REQUEST;
@@ -111,7 +112,7 @@ export function createGamesRoutes({ db, bgg }: GamesDependencies) {
               thumbnailUrl: thing?.thumbnailUrl ?? null,
               placeCount:
                 (collectionCounts.get(result.bggId) ?? 0) +
-                (thing?.digitalImplementations.length ?? 0),
+                toDigitalImplementations(thing?.families ?? []).length,
             };
           }),
         },
@@ -122,30 +123,18 @@ export function createGamesRoutes({ db, bgg }: GamesDependencies) {
       const { bggId } = c.req.valid("param");
 
       const [storedGame] = await db.select().from(games).where(eq(games.bggId, bggId));
-      const owningCollections = storedGame
-        ? await db
-            .select({
-              slug: collections.slug,
-              name: collections.name,
-              kind: collections.kind,
-              websiteUrl: collections.websiteUrl,
-              location: collections.location,
-            })
-            .from(collectionGames)
-            .innerJoin(collections, eq(collections.id, collectionGames.collectionId))
-            .where(
-              and(eq(collectionGames.bggId, storedGame.bggId), eq(collections.isPrivate, false)),
-            )
-            .orderBy(asc(collections.name))
-        : [];
+      // A sync keeps stored details up to date, so only a game without them needs BGG.
+      const hasStoredDetails = storedGame !== undefined && storedGame.detailsSyncedAt !== null;
 
       let thing: BggThing | undefined;
       let bggFailed = false;
-      try {
-        [thing] = await bgg.fetchThings([bggId]);
-      } catch (error) {
-        console.error("BGG thing request failed:", error);
-        bggFailed = true;
+      if (!hasStoredDetails) {
+        try {
+          [thing] = await bgg.fetchThings([bggId]);
+        } catch (error) {
+          console.error("BGG thing request failed:", error);
+          bggFailed = true;
+        }
       }
 
       const details = thing ?? storedGame;
@@ -155,7 +144,10 @@ export function createGamesRoutes({ db, bgg }: GamesDependencies) {
           : c.json({ error: "Game not found." as const }, 404);
       }
 
-      if (thing) c.header("Cache-Control", CACHE_CONTROL);
+      const gameFamilyLabels = thing?.families ?? (await findStoredFamilies(db, bggId));
+
+      // A cache must not keep a partial answer, because BGG can give the full one later.
+      if (thing || hasStoredDetails) c.header("Cache-Control", CACHE_CONTROL);
       return c.json(
         {
           bggId,
@@ -168,14 +160,37 @@ export function createGamesRoutes({ db, bgg }: GamesDependencies) {
           maxPlaytimeMinutes: details.maxPlaytimeMinutes,
           bggRating: details.bggRating,
           bggRank: details.bggRank,
-          imageUrl: thing?.imageUrl ?? null,
+          imageUrl: details.imageUrl,
           bggUrl: bggGameUrl(bggId),
-          collections: owningCollections,
-          digitalImplementations: thing?.digitalImplementations ?? [],
+          collections: await findPublicCollections(db, bggId),
+          digitalImplementations: toDigitalImplementations(gameFamilyLabels),
         },
         200,
       );
     });
+}
+
+function findPublicCollections(db: Database, bggId: number) {
+  return db
+    .select({
+      slug: collections.slug,
+      name: collections.name,
+      kind: collections.kind,
+      websiteUrl: collections.websiteUrl,
+      location: collections.location,
+    })
+    .from(collectionGames)
+    .innerJoin(collections, eq(collections.id, collectionGames.collectionId))
+    .where(and(eq(collectionGames.bggId, bggId), eq(collections.isPrivate, false)))
+    .orderBy(asc(collections.name));
+}
+
+function findStoredFamilies(db: Database, bggId: number) {
+  return db
+    .select({ id: families.id, name: families.name })
+    .from(gameFamilies)
+    .innerJoin(families, eq(families.id, gameFamilies.familyId))
+    .where(eq(gameFamilies.bggId, bggId));
 }
 
 /** Returns the number of public collections that own each game, for games that have any. */
