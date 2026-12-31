@@ -16,7 +16,7 @@ The app has a React SPA (`client/`) and an API server (`server/`). The server re
   - `src/lib/api.ts`: typed API client (Hono RPC). It imports `AppType` from the server.
 - `server/`: Hono API server. All routes are under `/api`.
   - `src/app.ts`: `createApp({ db, bgg })` builds the app. It must not use Node-only APIs, so it can run on serverless runtimes. Each entry point creates the database client and the BGG client and passes them in, so tests can control them.
-  - `src/games/routes.ts`: game search and game details. They call BGG at request time. See `docs/decisions/0005-live-bgg-search.md`.
+  - `src/games/routes.ts`: game search and game details. Search calls BGG at request time (`docs/decisions/0005-live-bgg-search.md`). Game details come from the database, and from BGG only when the database has no full details of the game (`docs/decisions/0023-game-page-from-database.md`).
   - `src/bgg/client.ts`: the BGG API client. The server and the importer both use it.
   - `src/server.ts`: Node entry point for local development.
   - `src/vercel.ts`: entry point for the Vercel function. `pnpm build` bundles it into `dist/vercel.js`, and the root `api/index.js` loads that bundle.

@@ -3,7 +3,14 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { BggClient } from "../bgg/client";
 import { createDatabase } from "../db/client";
-import { collectionGames, collections, gameNames, games } from "../db/schema";
+import {
+  collectionGames,
+  collections,
+  families,
+  gameFamilies,
+  gameNames,
+  games,
+} from "../db/schema";
 import { testDatabaseUrl } from "../test/database";
 
 const db = createDatabase(testDatabaseUrl());
@@ -14,7 +21,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db.execute(
-    sql`TRUNCATE ${collectionGames}, ${collections}, ${gameNames}, ${games} RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE ${collectionGames}, ${collections}, ${gameNames}, ${games}, ${families} RESTART IDENTITY CASCADE`,
   );
 });
 
@@ -23,7 +30,7 @@ type FakeBggGame = {
   name: string;
   yearPublished?: number;
   isExpansion?: boolean;
-  /** Family names, such as "Digital Implementations: Steam". */
+  /** Family names, such as "Digital Implementations: Steam". Each family ID is its position, from 1. */
   families?: string[];
 };
 
@@ -96,6 +103,13 @@ function fakeBgg(catalog: FakeBggGame[], options: { down?: boolean } = {}) {
     maxRetries: 0,
   });
   return { bgg, requests };
+}
+
+async function addFamilies(bggId: number, gameFamilyLabels: { id: number; name: string }[]) {
+  await db.insert(families).values(gameFamilyLabels);
+  await db
+    .insert(gameFamilies)
+    .values(gameFamilyLabels.map((family) => ({ bggId, familyId: family.id })));
 }
 
 type SearchBody = {
@@ -367,15 +381,91 @@ describe("GET /api/games/:bggId", () => {
     });
   });
 
-  it("lists the digital implementations from the BGG families", async () => {
-    const { bgg } = fakeBgg([
+  it("answers a stored game with details from the database, with no BGG request", async () => {
+    const parlour = await addCollection("The Game Parlour");
+    const kublacon = await addCollection("KublaCon");
+    const privateShelf = await addCollection("Private Shelf", { isPrivate: true });
+    await addGame(
+      {
+        bggId: 13,
+        name: "Catan",
+        yearPublished: 1995,
+        description: "Trade and build.",
+        minPlayers: 3,
+        maxPlayers: 4,
+        minPlaytimeMinutes: 60,
+        maxPlaytimeMinutes: 120,
+        bggRating: 7.5,
+        bggRank: 500,
+        imageUrl: "https://images.example/catan.jpg",
+        detailsSyncedAt: new Date("2026-12-24T00:00:00Z"),
+      },
+      [parlour, kublacon, privateShelf],
+    );
+    await addFamilies(13, [
+      { id: 77349, name: "Digital Implementations: Steam" },
+      { id: 3, name: "Animals: Sheep" },
+      { id: 70360, name: "Digital Implementations: Board Game Arena" },
+    ]);
+    const { bgg, requests } = fakeBgg([{ bggId: 13, name: "A newer name on BGG" }]);
+    const app = createApp({ db, bgg });
+
+    const response = await app.request("/api/games/13");
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toContain("public");
+    expect(requests).toEqual([]);
+    expect(await response.json()).toEqual({
+      bggId: 13,
+      name: "Catan",
+      yearPublished: 1995,
+      description: "Trade and build.",
+      minPlayers: 3,
+      maxPlayers: 4,
+      minPlaytimeMinutes: 60,
+      maxPlaytimeMinutes: 120,
+      bggRating: 7.5,
+      bggRank: 500,
+      imageUrl: "https://images.example/catan.jpg",
+      bggUrl: "https://boardgamegeek.com/boardgame/13",
+      collections: [
+        expect.objectContaining({ name: "KublaCon" }),
+        expect.objectContaining({ name: "The Game Parlour" }),
+      ],
+      digitalImplementations: [
+        { bggFamilyId: 70360, name: "Board Game Arena" },
+        { bggFamilyId: 77349, name: "Steam" },
+      ],
+    });
+  });
+
+  it("asks BGG for a stored game that has no details", async () => {
+    await addGame({ bggId: 13, name: "An old name" });
+    const { bgg, requests } = fakeBgg([{ bggId: 13, name: "Catan" }]);
+    const app = createApp({ db, bgg });
+
+    const response = await app.request("/api/games/13");
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toContain("public");
+    expect(requests.map((url) => url.pathname)).toEqual(["/xmlapi2/thing"]);
+    expect(await response.json()).toEqual(
+      expect.objectContaining({
+        name: "Catan",
+        imageUrl: "https://cf.geekdo-images.com/13.jpg",
+      }),
+    );
+  });
+
+  it("gives the digital implementations of a game that is not stored, ordered by name", async () => {
+    const { bgg, requests } = fakeBgg([
       {
         bggId: 13,
         name: "Catan",
         families: [
           "Animals: Sheep",
-          "Digital Implementations: Board Game Arena",
           "Digital Implementations: Steam",
+          "Digital Implementations: Board Game Arena",
           "Misc: BGG Hall of Fame",
         ],
       },
@@ -385,8 +475,14 @@ describe("GET /api/games/:bggId", () => {
     const response = await app.request("/api/games/13");
 
     expect(response.status).toBe(200);
+    expect(requests.map((url) => url.pathname)).toEqual(["/xmlapi2/thing"]);
     expect(await response.json()).toEqual(
-      expect.objectContaining({ digitalImplementations: ["Board Game Arena", "Steam"] }),
+      expect.objectContaining({
+        digitalImplementations: [
+          { bggFamilyId: 3, name: "Board Game Arena" },
+          { bggFamilyId: 2, name: "Steam" },
+        ],
+      }),
     );
   });
 
@@ -402,27 +498,53 @@ describe("GET /api/games/:bggId", () => {
     );
   });
 
-  it("uses the stored details when BGG is not available", async () => {
+  it("answers with what the database knows when BGG is not available", async () => {
     const parlour = await addCollection("The Game Parlour");
-    await addGame({ name: "Catan", bggId: 13, yearPublished: 1995, minPlayers: 3, maxPlayers: 4 }, [
-      parlour,
+    await addGame(
+      {
+        name: "Catan",
+        bggId: 13,
+        yearPublished: 1995,
+        minPlayers: 3,
+        maxPlayers: 4,
+        imageUrl: "https://images.example/catan.jpg",
+      },
+      [parlour],
+    );
+    await addFamilies(13, [
+      { id: 3, name: "Animals: Sheep" },
+      { id: 77349, name: "Digital Implementations: Steam" },
     ]);
-    const { bgg } = fakeBgg([], { down: true });
+    const { bgg, requests } = fakeBgg([], { down: true });
     const app = createApp({ db, bgg });
 
     const response = await app.request("/api/games/13");
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBeNull();
+    expect(requests).toHaveLength(1);
     expect(await response.json()).toEqual(
       expect.objectContaining({
         name: "Catan",
         yearPublished: 1995,
         minPlayers: 3,
-        imageUrl: null,
+        imageUrl: "https://images.example/catan.jpg",
         collections: [expect.objectContaining({ name: "The Game Parlour" })],
-        digitalImplementations: [],
+        digitalImplementations: [{ bggFamilyId: 77349, name: "Steam" }],
       }),
     );
+  });
+
+  it("does not cache a stored game without details that BGG does not know", async () => {
+    await addGame({ bggId: 13, name: "Catan" });
+    const { bgg } = fakeBgg([]);
+    const app = createApp({ db, bgg });
+
+    const response = await app.request("/api/games/13");
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBeNull();
+    expect(await response.json()).toEqual(expect.objectContaining({ name: "Catan" }));
   });
 
   it("reports when BGG is not available and the game is not stored", async () => {

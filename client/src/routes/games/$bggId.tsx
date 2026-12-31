@@ -178,8 +178,8 @@ function GameDetails({ game }: { game: GameDetailsResponse }) {
                   ) : null}
                 </li>
               ))}
-              {game.digitalImplementations.map((platform) => (
-                <DigitalImplementation key={platform} platform={platform} />
+              {game.digitalImplementations.map(({ bggFamilyId, name }) => (
+                <DigitalImplementation key={bggFamilyId} platform={name} />
               ))}
             </ul>
           )}
