@@ -18,10 +18,10 @@ Some of this data belongs to the organizer only: private collections ([0004](000
 
 1. This repo adds the role and its read access, and keeps the access of `authenticated`.
 2. bg-shortlist switches to `bg_shortlist_organizer`.
-3. This repo removes the access of `authenticated`: its policies, its grants on tables, and its `USAGE` on the two schemas.
+3. This repo removes the access of `authenticated`: its policies, its grants on tables, and its `USAGE` on the two schemas. Migration `0024_remove_authenticated_access` does this step.
 
 ## Consequences
 
-- Public sign-up must stay off until step 3 is complete. Until then, each `authenticated` user reads all the data above.
-- A migration that adds a `bgg` table must also turn on row level security, add the select policy for `bg_shortlist_organizer`, and grant `SELECT` to it. Until step 3, it must do the same for `authenticated` ([0011](0011-shared-bgg-schema.md)).
+- Public sign-up can open only after the migration of step 3 is in production. Until then, each `authenticated` user reads all the data above.
+- A migration that adds a `bgg` table must also turn on row level security, add the select policy for `bg_shortlist_organizer`, and grant `SELECT` to it. It must give nothing to `authenticated`.
 - Supabase's Data API cannot switch to this role, because the role is not granted to the `authenticator` role.

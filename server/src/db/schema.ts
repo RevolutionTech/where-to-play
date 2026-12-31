@@ -17,7 +17,6 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
-import { authenticatedRole } from "drizzle-orm/supabase";
 
 // A separate schema keeps the app's tables apart from anything else in the database, and
 // Supabase does not expose non-public schemas through its REST API by default.
@@ -35,19 +34,14 @@ const timestamps = {
 // writes it. Another app, bg-shortlist, reads it. See docs/decisions/0011-shared-bgg-schema.md.
 export const bgg = pgSchema("bgg");
 
-// bg-shortlist switches to this role for its organizer only, so it can read data that other
-// signed-in users must not. A migration creates the role, so Drizzle must not manage it.
+// bg-shortlist switches to this role for its organizer only, so it can read data that signed-in
+// users must not. A migration creates the role, so Drizzle must not manage it.
 // See docs/decisions/0022-bg-shortlist-organizer-role.md.
 const bgShortlistOrganizerRole = pgRole("bg_shortlist_organizer").existing();
 
-/** bg-shortlist reads these tables. Both roles can read each row and write none. */
+/** bg-shortlist reads these tables. Its organizer role can read each row and write none. */
 function readableByBgShortlist(tableName: string) {
   return [
-    pgPolicy(`${tableName}_select_authenticated`, {
-      for: "select",
-      to: authenticatedRole,
-      using: sql`true`,
-    }),
     pgPolicy(`${tableName}_select_bg_shortlist_organizer`, {
       for: "select",
       to: bgShortlistOrganizerRole,

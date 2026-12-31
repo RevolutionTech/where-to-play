@@ -8,9 +8,12 @@ const owner = postgres(testDatabaseUrl(), { max: 1, onnotice: () => {} });
 
 class Rollback extends Error {}
 
-/** Adds a game with a category and a publisher, then reads as `authenticated`, and rolls back. */
-async function readAsAuthenticated(
-  read: (transaction: postgres.TransactionSql) => Promise<postgres.Row[]>,
+/**
+ * Adds a game with a category and a publisher, and a user with a play, a collection item, and a
+ * tag. Then runs `work` as `bg_shortlist_organizer`, and rolls back.
+ */
+async function asOrganizer(
+  work: (transaction: postgres.TransactionSql) => Promise<postgres.Row[]>,
 ) {
   let rows: postgres.Row[] = [];
   try {
@@ -24,28 +27,6 @@ async function readAsAuthenticated(
         VALUES (987001, 'Access Test Game', 987001)`;
       await transaction`
         INSERT INTO bgg.game_categories (bgg_id, category_id) VALUES (987001, 987001)`;
-      await transaction.unsafe("SET LOCAL ROLE authenticated");
-      rows = await read(transaction);
-      throw new Rollback();
-    });
-  } catch (error) {
-    if (!(error instanceof Rollback)) throw error;
-  }
-  return rows;
-}
-
-/**
- * Adds a user with a play, a collection item, and a tag, then runs `work` as
- * `bg_shortlist_organizer`, and rolls back.
- */
-async function asOrganizer(
-  work: (transaction: postgres.TransactionSql) => Promise<postgres.Row[]>,
-) {
-  let rows: postgres.Row[] = [];
-  try {
-    await owner.begin(async (transaction) => {
-      await transaction`
-        INSERT INTO bgg.games (bgg_id, name) VALUES (987001, 'Access Test Game')`;
       await transaction`
         INSERT INTO bgg.users (username) VALUES ('access-test-user')`;
       await transaction`
@@ -66,13 +47,58 @@ async function asOrganizer(
   return rows;
 }
 
+/** Runs `work` as `authenticated`, the role of each signed-in user. */
+async function asAuthenticated(
+  work: (transaction: postgres.TransactionSql) => Promise<postgres.Row[]>,
+) {
+  return owner.begin(async (transaction) => {
+    await transaction.unsafe("SET LOCAL ROLE authenticated");
+    return work(transaction);
+  });
+}
+
 afterAll(async () => {
   await owner.end();
 });
 
 describe("the authenticated role", () => {
+  it("cannot read the games", async () => {
+    const read = asAuthenticated((transaction) => transaction`SELECT * FROM bgg.games`);
+
+    await expect(read).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("cannot read the plays", async () => {
+    const read = asAuthenticated((transaction) => transaction`SELECT * FROM bgg.plays`);
+
+    await expect(read).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("cannot read the items of a BGG collection", async () => {
+    const read = asAuthenticated((transaction) => transaction`SELECT * FROM bgg.collection_items`);
+
+    await expect(read).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("cannot read the BGG tags", async () => {
+    const read = asAuthenticated((transaction) => transaction`SELECT * FROM bgg.game_tags`);
+
+    await expect(read).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+describe("the bg_shortlist_organizer role", () => {
+  it("reads the games", async () => {
+    const rows = await asOrganizer(
+      (transaction) => transaction`
+        SELECT name FROM bgg.games WHERE bgg_id = 987001`,
+    );
+
+    expect(rows).toEqual([{ name: "Access Test Game" }]);
+  });
+
   it("reads the category and the primary publisher of a game", async () => {
-    const rows = await readAsAuthenticated(
+    const rows = await asOrganizer(
       (transaction) => transaction`
         SELECT categories.name AS category, publishers.name AS publisher
         FROM bgg.games
@@ -85,17 +111,6 @@ describe("the authenticated role", () => {
     expect(rows).toEqual([
       { category: "Access Test Category", publisher: "Access Test Publisher" },
     ]);
-  });
-});
-
-describe("the bg_shortlist_organizer role", () => {
-  it("reads the games", async () => {
-    const rows = await asOrganizer(
-      (transaction) => transaction`
-        SELECT name FROM bgg.games WHERE bgg_id = 987001`,
-    );
-
-    expect(rows).toEqual([{ name: "Access Test Game" }]);
   });
 
   it("reads the plays", async () => {

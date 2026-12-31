@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12-20)
 
-See [0022](0022-bg-shortlist-organizer-role.md): the `bg_shortlist_organizer` role also reads these tables, and it will replace the access of `authenticated`.
+See [0022](0022-bg-shortlist-organizer-role.md): the `bg_shortlist_organizer` role reads these tables now. It replaced the access of `authenticated`, which can read nothing here.
 
 ## Context
 
@@ -21,5 +21,5 @@ Before this change, `authenticated` had no `USAGE` on the `where_to_play` schema
 ## Consequences
 
 - bg-shortlist depends on these columns: `collections.id`, `name`, `kind`, `location`, and `is_private`; and `collection_games.collection_id` and `bgg_id`. Do not rename, drop, or change the type of them before you coordinate with bg-shortlist. Add columns freely.
-- Private collections name individuals ([0004](0004-private-collections.md)). `authenticated` reads them until step 3 of [0022](0022-bg-shortlist-organizer-role.md), so public sign-up must stay off until then. After step 3, only `bg_shortlist_organizer` reads them. This role replaces the rule that the organizer must be the only account.
-- A new table in `where_to_play` must turn on row level security. `authenticated` has `USAGE` on the schema, and a table without row level security would only depend on the absence of a grant.
+- Private collections name individuals ([0004](0004-private-collections.md)). Step 3 of [0022](0022-bg-shortlist-organizer-role.md) removes the access of `authenticated`. Public sign-up must stay off until that migration is in production. After it, `bg_shortlist_organizer` is the only one of these roles that reads them. This role replaces the rule that the organizer must be the only account.
+- A new table in `where_to_play` must turn on row level security. `bg_shortlist_organizer` has `USAGE` on the schema, and a table without row level security would only depend on the absence of a grant.
