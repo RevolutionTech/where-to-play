@@ -1,5 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
-import { clientPort, e2eDatabaseUrl, fakeBggPort, serverPort } from "./environment";
+import {
+  clientPort,
+  e2eDatabaseUrl,
+  fakeBggPort,
+  jwtSecret,
+  serverPort,
+  supabaseUrl,
+} from "./environment";
 
 const isCi = Boolean(process.env.CI);
 
@@ -29,13 +36,19 @@ export default defineConfig({
         BGG_BASE_URL: `http://localhost:${fakeBggPort}`,
         // Keeps the real token in server/.env away from the fake.
         BGG_API_TOKEN: "e2e-fake-token",
+        SUPABASE_JWT_SECRET: jwtSecret,
       },
       reuseExistingServer: false,
     },
     {
       command: `pnpm --filter @where-to-play/client exec vite --port ${clientPort}`,
       url: `http://localhost:${clientPort}`,
-      env: { API_PROXY_TARGET: `http://localhost:${serverPort}` },
+      env: {
+        API_PROXY_TARGET: `http://localhost:${serverPort}`,
+        // These also replace any values in client/.env.
+        VITE_SUPABASE_URL: supabaseUrl,
+        VITE_SUPABASE_PUBLISHABLE_KEY: "e2e-publishable-key",
+      },
       reuseExistingServer: false,
     },
   ],

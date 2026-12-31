@@ -1,4 +1,5 @@
 import { createApp } from "./app";
+import { createAccessTokenVerifierFromEnvironment } from "./auth/access-token-from-environment";
 import { BggClient } from "./bgg/client";
 import { createDatabase } from "./db/client";
 
@@ -25,5 +26,7 @@ export function createAppFromEnvironment(environment: NodeJS.ProcessEnv) {
     maxBackoffMs: 1000,
   });
 
-  return createApp({ db: createDatabase(databaseUrl), bgg });
+  const verifyAccessToken = createAccessTokenVerifierFromEnvironment(environment);
+
+  return createApp({ db: createDatabase(databaseUrl), bgg, verifyAccessToken });
 }

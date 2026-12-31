@@ -1,9 +1,14 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
+import type { Auth } from "./lib/auth";
 import { routeTree } from "./routeTree.gen";
 
-export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {
-  return createRouter({ routeTree, context: { queryClient }, history });
+export function createAppRouter(
+  queryClient: QueryClient,
+  auth: Auth | null,
+  history?: RouterHistory,
+) {
+  return createRouter({ routeTree, context: { queryClient, auth }, history });
 }
 
 declare module "@tanstack/react-router" {

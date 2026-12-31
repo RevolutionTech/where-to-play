@@ -17,6 +17,7 @@ You need two connection strings. Find them under **Connect** in the Supabase das
 2. Under **Settings → Environment Variables**, add these for **Production**:
    - `DATABASE_URL`: the transaction pooler connection string.
    - `BGG_API_TOKEN`
+   - `SUPABASE_URL`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_PUBLISHABLE_KEY`: only for [sign-in](#sign-in-and-favorites).
 3. Create an access token under **Account Settings → Tokens**.
 4. Run `pnpm dlx vercel link` from the repo root. Then read `orgId` and `projectId` from `.vercel/project.json`. Git ignores this file.
 
@@ -37,6 +38,40 @@ Then run the **Deploy** workflow from the Actions tab.
    - For the bare domain (`example.com`): an `A` record with the IP address that Vercel shows, or an `ALIAS` record.
 3. Wait until Vercel shows the domain as valid. Vercel then issues the HTTPS certificate.
 4. In GitHub, under **Settings → Secrets and variables → Actions → Variables**, set `PRODUCTION_URL` to the site URL, for example `https://play.example.com`. The daily health check (`.github/workflows/health-check.yml`) uses it.
+
+## Sign-In and Favorites
+
+Sign-in is optional. Without the settings below, the site has no sign-in and no favorites. See [0024](decisions/0024-sign-in-and-favorites.md).
+
+The Supabase project is shared with bg-shortlist, so each auth setting applies to both apps.
+
+### Variables
+
+Add these in Vercel, for **Production**. All three are public values.
+
+- `SUPABASE_URL`: the project URL. The server uses it to check access tokens.
+- `VITE_SUPABASE_URL`: the same URL, for the client.
+- `VITE_SUPABASE_PUBLISHABLE_KEY`: the publishable key. Never use a secret key.
+
+The client gets the `VITE_` values at build time, so deploy again after you change one. Never set `SUPABASE_JWT_SECRET` in Vercel. The server does not start in production when it is set.
+
+### Google Provider
+
+1. In Google Cloud, open **APIs & Services → OAuth consent screen**. Set the app name, the site URL, and the privacy page (`https://<domain>/privacy`). Publish the app.
+2. Under **Credentials**, create an **OAuth client ID** of the type **Web application**. Add the callback URL that Supabase shows for its Google provider (`https://<project>.supabase.co/auth/v1/callback`) as an authorized redirect URI.
+3. In Supabase, open **Authentication → Providers → Google**. Enter the client ID and the client secret, and enable the provider.
+
+### Redirect URL
+
+In Supabase, open **Authentication → URL Configuration**. Add `https://<domain>/**` to **Redirect URLs**. The user comes back to the page where the sign-in started. The **Site URL** is the fallback for both apps when a redirect URL is not in this list, so add the URL of each app.
+
+### Launch Order
+
+1. Complete step 3 of [0022](decisions/0022-bg-shortlist-organizer-role.md) in production.
+2. Deploy this app. The migration creates the favorites tables.
+3. Set up the Google provider and the redirect URL.
+4. Add the three variables in Vercel, and deploy again.
+5. Turn on sign-up in Supabase (**Authentication → Sign In / Providers → Allow new users to sign up**). Do this last.
 
 ## Operations
 

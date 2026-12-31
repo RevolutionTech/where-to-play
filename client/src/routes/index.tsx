@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Dices, Search } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AccountControl } from "@/components/account-control";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,7 +52,10 @@ function GameSearchPage() {
   }, [searchText, search.q, navigate]);
 
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-10">
+    <main className="relative mx-auto flex max-w-3xl flex-col gap-6 px-4 py-10">
+      <div className="absolute top-3 right-4">
+        <AccountControl />
+      </div>
       <header className="flex flex-col items-center gap-2 text-center">
         <img src="/logo.png" alt="" className="size-24 sm:size-28" />
         <h1 className="text-4xl font-bold tracking-tight text-brand-navy sm:text-5xl">

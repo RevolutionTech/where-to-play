@@ -24,6 +24,10 @@ If your local database volume is older than this package, it has no `where_to_pl
 docker compose exec postgres createdb -U postgres where_to_play_e2e
 ```
 
+## Sign-In
+
+No test reaches Supabase or Google. The server checks tokens with the test secret in `environment.ts`, and the client gets a Supabase URL on localhost where nothing listens. To start a test signed in, call `signIn(page)` from `sign-in.ts` before the first `goto`. It puts a session with a signed token in the browser's local storage, for a new user each time.
+
 ## Locators
 
 - Use `getByRole` for elements that have a clear accessible name, such as headings, links, and buttons.

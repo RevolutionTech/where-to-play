@@ -15,6 +15,7 @@ import {
   smallint,
   text,
   timestamp,
+  uuid,
 } from "drizzle-orm/pg-core";
 import { authenticatedRole } from "drizzle-orm/supabase";
 
@@ -492,4 +493,44 @@ export const unmatchedNames = whereToPlay
     ...timestamps,
   })
   // No policy: the roles of bg-shortlist have USAGE on the schema, and this table stays closed to them.
+  .enableRLS();
+
+// The favorites of the signed-in users. "userId" is the ID of a Supabase Auth user. It has no
+// foreign key, because plain PostgreSQL has no "auth" schema.
+// See docs/decisions/0024-sign-in-and-favorites.md.
+export const favoriteCollections = whereToPlay
+  .table(
+    "favorite_collections",
+    {
+      userId: uuid("user_id").notNull(),
+      collectionId: bigint("collection_id", { mode: "number" })
+        .notNull()
+        .references(() => collections.id, { onDelete: "cascade" }),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.userId, table.collectionId] }),
+      index("favorite_collections_collection_id_idx").on(table.collectionId),
+    ],
+  )
+  // No policy: only the server reads this table.
+  .enableRLS();
+
+export const favoriteDigitalPlatforms = whereToPlay
+  .table(
+    "favorite_digital_platforms",
+    {
+      userId: uuid("user_id").notNull(),
+      // A "Digital Implementations: " family on BGG.
+      bggFamilyId: integer("bgg_family_id")
+        .notNull()
+        .references(() => families.id, { onDelete: "cascade" }),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.userId, table.bggFamilyId] }),
+      index("favorite_digital_platforms_bgg_family_id_idx").on(table.bggFamilyId),
+    ],
+  )
+  // No policy: only the server reads this table.
   .enableRLS();
