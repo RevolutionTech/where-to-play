@@ -8,6 +8,7 @@ How to recognize each source kind, and how to find the values of its `sourceConf
 | `cardboard_connect` | A library on Cardboard Connect; requests to `api.cardboardconnect.com` | Yes, for most games |
 | `tabletop_events` | A library on `tabletop.events`; requests to `tabletop.events/api/library/...` | Yes, for most games |
 | `airtable_shared_page` | `airtable.com/app.../shr...` | No |
+| `framer_page` | A Framer page: `curl` shows a `<script type="framer/handover">`, and the HTML alone cannot select the right games | No |
 | `google_sheet` | `docs.google.com/spreadsheets/d/<id>` | No |
 | `csv` | A CSV file; a Google Sheet link with `/d/e/2PACX-...` and `output=csv`, often seen in network requests | Only with `bggIdColumn` |
 | `json_api` | Any page that loads the list in one JSON response, or in pages that a page number selects | Only with `bggIdPath` |
@@ -53,6 +54,25 @@ How to recognize each source kind, and how to find the values of its `sourceConf
 - Use the shared link or the embed link. The URL must contain both the `app...` ID and the `shr...` ID.
 - The importer reads the primary column of each table that the page shows. If the game name is not the primary column, this source does not fit.
 - Airtable has no public API for shared pages. The importer uses the request that the page makes in a browser.
+
+## framer_page
+
+```json
+{
+  "url": "https://fortress.games/boardgames",
+  "nameField": "M4o2GfOtzMXCVVkm4QCWZHW",
+  "where": [{ "field": "e7GnGd3ht", "endsWith": "-syd" }]
+}
+```
+
+See `docs/decisions/0020-framer-page-source.md`.
+
+- Try `web_page` first. Use `framer_page` when the HTML elements cannot select the right games. A page that filters the list in the browser (for example a control for each city) is a clue: the data tells the games apart, but the HTML does not.
+- The data is in `<script type="framer/handover" id="__framer__handoverData">`. It is one JSON array. An object in the array is a record. Its keys are field IDs, and its values are indexes into the array. The value at an index can be `{"type": 6, "value": <index>}`, which points to the text.
+- To find the field IDs, choose a game that you see on the page. Find the index of its title in the array, then the index of the `{"type": 6, ...}` object that points to the title. The key with that index in a record is `nameField`. Then follow the other fields of the same record to find the field that tells the games apart, such as a slug.
+- `where` is optional. A record must meet every condition. `endsWith` compares the end of the text exactly.
+- Do not use a slug as the name. `nameField` must hold the title that the location shows.
+- Compare the count for each value of the condition with the page. The counts of all locations must add up to the number of games on the page.
 
 ## google_sheet
 

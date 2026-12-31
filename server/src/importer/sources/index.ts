@@ -4,6 +4,7 @@ import type { Fetch, Sleep } from "../../http";
 import { fetchAirtableSharedPage } from "./airtable-shared-page";
 import { fetchCardboardConnectLibrary } from "./cardboard-connect";
 import { fetchCsv } from "./csv";
+import { fetchFramerPage } from "./framer-page";
 import { fetchGoogleSheet } from "./google-sheet";
 import { fetchGraphql } from "./graphql";
 import { fetchJsonApi } from "./json-api";
@@ -67,6 +68,8 @@ async function fetchFromSource(
     }
     case "csv":
       return fetchCsv(sourceConfig as SourceConfigByKind["csv"], context);
+    case "framer_page":
+      return fetchFramerPage(sourceConfig as SourceConfigByKind["framer_page"], context);
     case "google_sheet":
       return fetchGoogleSheet(sourceConfig as SourceConfigByKind["google_sheet"], {
         fetch: context.fetch,

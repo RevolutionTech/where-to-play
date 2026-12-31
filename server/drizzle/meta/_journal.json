@@ -141,6 +141,13 @@
       "when": 1798693676681,
       "tag": "0019_overjoyed_skreet",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798747194872,
+      "tag": "0020_ambitious_tinkerer",
+      "breakpoints": true
     }
   ]
 }
