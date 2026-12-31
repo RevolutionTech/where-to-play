@@ -321,6 +321,7 @@ export const sourceKind = whereToPlay.enum("source_kind", [
   "bgg_collection",
   "cardboard_connect",
   "csv",
+  "framer_page",
   "google_sheet",
   "graphql",
   "json_api",
@@ -341,6 +342,8 @@ export type JsonCondition =
 
 export type CsvCondition = { column: string; equals: string };
 
+export type FramerCondition = { field: string; endsWith: string };
+
 export type SourceConfigByKind = {
   // The link to a shared Airtable Interface page, or its embed link.
   airtable_shared_page: { url: string };
@@ -348,6 +351,8 @@ export type SourceConfigByKind = {
   cardboard_connect: { instanceId: string };
   // Columns are header names from the first row. bggIdColumn holds a BGG ID or a link to the game on BGG.
   csv: { url: string; nameColumn: string; bggIdColumn?: string; where?: CsvCondition[] };
+  // nameField and each condition field are CMS field IDs from the handover data that a Framer page embeds.
+  framer_page: { url: string; nameField: string; where?: FramerCondition[] };
   google_sheet: { url: string; sheetName?: string };
   // A GraphQL API, with paths as for json_api. headers must hold public values only, because other apps can read this config.
   graphql: {

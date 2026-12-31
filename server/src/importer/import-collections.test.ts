@@ -1206,6 +1206,108 @@ describe("importing a GraphQL API", () => {
   });
 });
 
+describe("importing a Framer page", () => {
+  const url = "https://venues.example/boardgames";
+
+  // The array holds objects that refer to other elements by index, as Framer writes it.
+  const handoverData = [
+    { pageId: 1 },
+    "boardgames",
+    { title: 3, slug: 5, id: 7 },
+    { type: 6, value: 4 },
+    "Azul: Summer Pavilion",
+    { type: 6, value: 6 },
+    "azul-summer-pavilion-north",
+    1,
+    { title: 9, slug: 11, id: 7 },
+    { type: 6, value: 10 },
+    "Brass: Birmingham",
+    { type: 6, value: 12 },
+    "brass-birmingham-south",
+  ];
+
+  function framerPage(data: unknown): Route {
+    return webPage(
+      url,
+      `<div>Board games</div>
+       <script type="framer/handover" id="__framer__handoverData">${JSON.stringify(data)}</script>`,
+    );
+  }
+
+  function venueConfig(slugEnding: string) {
+    return { url, nameField: "title", where: [{ field: "slug", endsWith: slugEnding }] };
+  }
+
+  it("gives each collection only its own games, with their titles", async () => {
+    await addCollection("north", "framer_page", venueConfig("-north"));
+    await addCollection("south", "framer_page", venueConfig("-south"));
+    await addGame("Azul: Summer Pavilion", 287954);
+    await addGame("Brass: Birmingham", 224517);
+    const web = fakeWeb(framerPage(handoverData), bggLogin, bggAddTag);
+
+    const reports = await importWith(web);
+
+    expect(reports).toMatchObject([
+      { slug: "north", outcome: "imported", sourceGameCount: 1, unmatchedNames: [] },
+      { slug: "south", outcome: "imported", sourceGameCount: 1, unmatchedNames: [] },
+    ]);
+    expect(await gamesIn("north")).toEqual(["Azul: Summer Pavilion"]);
+    expect(await gamesIn("south")).toEqual(["Brass: Birmingham"]);
+  });
+
+  it("fails when the page has no handover data", async () => {
+    await addCollection("north", "framer_page", venueConfig("-north"));
+    const web = fakeWeb(webPage(url, "<div>Board games</div>"));
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: "The page has no Framer handover data.",
+    });
+  });
+
+  it("fails when no record has the name field", async () => {
+    await addCollection("north", "framer_page", { url, nameField: "renamed" });
+    const web = fakeWeb(framerPage(handoverData));
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: 'No record in the Framer data has a text field "renamed".',
+    });
+  });
+
+  it("fails when no record has the field of a condition", async () => {
+    await addCollection("north", "framer_page", {
+      url,
+      nameField: "title",
+      where: [{ field: "renamed", endsWith: "-north" }],
+    });
+    const web = fakeWeb(framerPage(handoverData));
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: 'No record in the Framer data has the field "renamed".',
+    });
+  });
+
+  it("fails when no record meets the conditions", async () => {
+    await addCollection("east", "framer_page", venueConfig("-east"));
+    const web = fakeWeb(framerPage(handoverData));
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: "No record in the Framer data meets the conditions.",
+    });
+  });
+});
+
 describe("importing a CSV file", () => {
   function csvFile(fileUrl: string, text: string): Route {
     return (url) => (url.href === fileUrl ? new Response(text) : undefined);
