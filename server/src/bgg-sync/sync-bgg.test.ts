@@ -4,8 +4,10 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { BggClient } from "../bgg/client";
 import { createDatabase } from "../db/client";
 import {
+  categories,
   collectionItems,
   families,
+  gameCategories,
   gameFamilies,
   gameMechanics,
   gameNames,
@@ -13,6 +15,7 @@ import {
   mechanics,
   playerCountVotes,
   plays,
+  publishers,
   syncRuns,
   users,
 } from "../db/schema";
@@ -32,7 +35,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db.execute(
-    sql`TRUNCATE ${games}, ${mechanics}, ${families}, ${users}, ${syncRuns} RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE ${games}, ${mechanics}, ${families}, ${categories}, ${publishers}, ${users}, ${syncRuns} RESTART IDENTITY CASCADE`,
   );
 });
 
@@ -125,6 +128,26 @@ function sync(web: { fetch: typeof fetch }, options: Partial<BggSyncOptions> = {
   });
 }
 
+async function categoryNamesOf(bggId: number) {
+  const rows = await db
+    .select({ name: categories.name })
+    .from(gameCategories)
+    .innerJoin(categories, eq(categories.id, gameCategories.categoryId))
+    .where(eq(gameCategories.bggId, bggId))
+    .orderBy(asc(categories.name));
+  return rows.map((row) => row.name);
+}
+
+async function primaryPublisherNameOf(bggId: number) {
+  const [game] = await db
+    .select({ publisher: publishers.name })
+    .from(games)
+    .leftJoin(publishers, eq(publishers.id, games.primaryPublisherId))
+    .where(eq(games.bggId, bggId));
+  if (!game) throw new Error(`No game has the BGG ID ${bggId}.`);
+  return game.publisher;
+}
+
 async function runRows() {
   return db.select().from(syncRuns).orderBy(asc(syncRuns.id));
 }
@@ -187,6 +210,54 @@ describe("syncing thing details", () => {
     expect(catanFamilies.map((row) => row.name)).toContain("Components: Hexagonal Tiles");
     const [seafarers] = await db.select().from(games).where(eq(games.bggId, SEAFARERS));
     expect(seafarers?.type).toBe("expansion");
+  });
+
+  it("saves the categories of each game", async () => {
+    await sync(fakeWeb(bggCollection(), bggThings()), { jobs: ["collection"] });
+
+    expect(await categoryNamesOf(CATAN)).toEqual(["Economic", "Negotiation"]);
+    expect(await categoryNamesOf(CODENAMES)).toEqual([
+      "Card Game",
+      "Deduction",
+      "Party Game",
+      "Spies / Secret Agents",
+      "Word Game",
+    ]);
+  });
+
+  it("saves the first publisher that BGG lists as the primary publisher", async () => {
+    // Devir also publishes Catan, but it is not the first publisher in the list.
+    await sync(fakeWeb(bggCollection(), bggThings()), { jobs: ["collection"] });
+
+    expect(await primaryPublisherNameOf(CATAN)).toBe("KOSMOS");
+    expect(await primaryPublisherNameOf(CODENAMES)).toBe("Czech Games Edition (CGE)");
+  });
+
+  it("saves no primary publisher for a game with no publisher", async () => {
+    const unpublished = new Map(recordedThings);
+    unpublished.set(
+      CATAN,
+      thingItem("thing-catan.xml").replace(/<link type="boardgamepublisher"[^>]*\/>/g, ""),
+    );
+    await sync(fakeWeb(bggCollection(), bggThings(unpublished)), { jobs: ["collection"] });
+
+    expect(await primaryPublisherNameOf(CATAN)).toBeNull();
+  });
+
+  it("replaces the categories and the primary publisher on the next sync", async () => {
+    await sync(fakeWeb(bggCollection(), bggThings()), { jobs: ["collection"] });
+
+    const changed = new Map(recordedThings);
+    changed.set(
+      CATAN,
+      thingItem("thing-catan.xml")
+        .replace(/<link type="boardgamecategory" id="1026"[^>]*\/>/, "")
+        .replace(/<link type="boardgamepublisher" id="37"[^>]*\/>/, ""),
+    );
+    await sync(fakeWeb(bggCollection(), bggThings(changed)), { jobs: ["things"] });
+
+    expect(await categoryNamesOf(CATAN)).toEqual(["Economic"]);
+    expect(await primaryPublisherNameOf(CATAN)).toBe("64 Ounce Games");
   });
 
   it("saves no weight for a game that BGG gives the weight 0", async () => {
