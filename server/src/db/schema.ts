@@ -326,6 +326,7 @@ export const sourceKind = whereToPlay.enum("source_kind", [
   "graphql",
   "json_api",
   "notion_database",
+  "page_script",
   "pdf",
   "tabletop_events",
   "web_page",
@@ -380,6 +381,8 @@ export type SourceConfigByKind = {
   };
   // A public Notion link to a database view, with ?v=<view id>. A notion.site link or an /ebd/ embed link both work.
   notion_database: { url: string };
+  // A JSON list that a site bundles into one of its scripts. url is the page, because script names change at each site build. Paths are as for json_api.
+  page_script: { url: string; namePath: string; bggIdPath?: string; where?: JsonCondition[] };
   // Each line of text is one game name. fontSize keeps only the lines in this range, in points, to leave out headings.
   pdf: { url: string; fontSize?: { min: number; max: number } };
   tabletop_events: { username: string; libraryId: string };

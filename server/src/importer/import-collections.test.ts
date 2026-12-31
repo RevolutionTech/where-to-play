@@ -1308,6 +1308,186 @@ describe("importing a Framer page", () => {
   });
 });
 
+describe("importing a list from a page script", () => {
+  const url = "https://cafe.example/";
+
+  function scriptFile(scriptUrl: string, code: string): Route {
+    return (requestUrl) => (requestUrl.href === scriptUrl ? new Response(code) : undefined);
+  }
+
+  function pageWithScripts(...sources: string[]): Route {
+    return webPage(url, sources.map((source) => `<script src="${source}"></script>`).join(""));
+  }
+
+  it("reads a list from a script, and decodes the escaped characters of its string", async () => {
+    await addCollection("cafe", "page_script", { url, namePath: "name" });
+    await addGame("Aeon's End", 191189);
+    await addGame('The "Great" Game', 1);
+    await addGame("Café Fatal", 2);
+    await addGame("Orléans", 164928);
+    await addGame("$25,000 Pyramid", 3);
+    const web = fakeWeb(
+      pageWithScripts("/static/framework.js", "/static/index-1a2b.js"),
+      scriptFile(
+        "https://cafe.example/static/framework.js",
+        `var config=JSON.parse('{"theme":"dark"}'),text=JSON.parse("not JSON");`,
+      ),
+      // String.raw keeps each backslash, so this is the code as a bundler writes it.
+      scriptFile(
+        "https://cafe.example/static/index-1a2b.js",
+        String.raw`var t=JSON.parse('[{"name":"Aeon\'s End"},{"name":"The \\"Great\\" Game"},{"name":"Caf\u00e9 Fatal"},{"name":"Orl\xe9ans"},{"name":"$25,000 Pyramid"}]');`,
+      ),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", unmatchedNames: [] });
+    expect(await gamesIn("cafe")).toEqual([
+      "$25,000 Pyramid",
+      "Aeon's End",
+      "Café Fatal",
+      "Orléans",
+      'The "Great" Game',
+    ]);
+  });
+
+  it("finds the list after the file name of the script changes", async () => {
+    await addCollection("cafe", "page_script", { url, namePath: "name" });
+    await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+
+    await importWith(
+      fakeWeb(
+        pageWithScripts("/static/index-1a2b.js"),
+        scriptFile("https://cafe.example/static/index-1a2b.js", `JSON.parse('[{"name":"Azul"}]')`),
+        bggLogin,
+        bggAddTag,
+      ),
+    );
+    const [report] = await importWith(
+      fakeWeb(
+        pageWithScripts("/static/index-9z8y.js"),
+        scriptFile(
+          "https://cafe.example/static/index-9z8y.js",
+          `JSON.parse('[{"name":"Azul"},{"name":"Catan"}]')`,
+        ),
+        bggLogin,
+        bggAddTag,
+      ),
+    );
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
+    expect(await gamesIn("cafe")).toEqual(["Azul", "Catan"]);
+  });
+
+  it("applies the conditions, and uses the BGG ID when the item has one", async () => {
+    await addCollection("cafe", "page_script", {
+      url,
+      namePath: "title",
+      bggIdPath: "bgg",
+      where: [{ path: "copies", greaterThan: 0 }],
+    });
+    await addGame("Azul", 230802);
+    const web = fakeWeb(
+      pageWithScripts("/games.js"),
+      scriptFile(
+        "https://cafe.example/games.js",
+        'JSON.parse(`[{"title":"Catan: Base Game","bgg":13,"copies":2},{"title":"Azul","price":"$40","copies":1},{"title":"Root","bgg":237182,"copies":0}]`)',
+      ),
+      bggThings({ bggId: 13, name: "Catan" }),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
+    expect(await gamesIn("cafe")).toEqual(["Azul", "Catan"]);
+  });
+
+  it("fails when no item meets the conditions", async () => {
+    await addCollection("cafe", "page_script", {
+      url,
+      namePath: "name",
+      where: [{ path: "copies", greaterThan: 0 }],
+    });
+    const web = fakeWeb(
+      pageWithScripts("/games.js"),
+      scriptFile("https://cafe.example/games.js", `JSON.parse('[{"name":"Azul","copies":0}]')`),
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: "No item in the list meets the conditions.",
+    });
+  });
+
+  it("fails when no script has a list with names", async () => {
+    await addCollection("cafe", "page_script", { url, namePath: "name" });
+    const web = fakeWeb(
+      pageWithScripts("/games.js"),
+      scriptFile("https://cafe.example/games.js", `var games=[{name:"Azul"}];`),
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: 'No script of the page has a JSON list with names at "name".',
+    });
+  });
+
+  it("fails when the scripts have two lists with names", async () => {
+    await addCollection("cafe", "page_script", { url, namePath: "name" });
+    const web = fakeWeb(
+      pageWithScripts("/games.js", "/menu.js"),
+      scriptFile("https://cafe.example/games.js", `JSON.parse('[{"name":"Azul"}]')`),
+      scriptFile("https://cafe.example/menu.js", `JSON.parse('[{"name":"Flat White"}]')`),
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: 'The scripts of the page have 2 JSON lists with names at "name".',
+    });
+  });
+
+  it("fails when a script of the page does not load", async () => {
+    await addCollection("cafe", "page_script", { url, namePath: "name" });
+    const web = fakeWeb(
+      pageWithScripts("/games.js", "/missing.js"),
+      scriptFile("https://cafe.example/games.js", `JSON.parse('[{"name":"Azul"}]')`),
+      (requestUrl) =>
+        requestUrl.pathname === "/missing.js" ? new Response("", { status: 404 }) : undefined,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "failed", reason: expect.stringContaining("404") });
+  });
+
+  it("does not request a script from another origin", async () => {
+    await addCollection("cafe", "page_script", { url, namePath: "name" });
+    await addGame("Azul", 230802);
+    const web = fakeWeb(
+      pageWithScripts("https://tracker.example/analytics.js", "/games.js"),
+      scriptFile("https://cafe.example/games.js", `JSON.parse('[{"name":"Azul"}]')`),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 1 });
+    expect(web.requests.map((request) => request.url.hostname)).not.toContain("tracker.example");
+  });
+});
+
 describe("importing a CSV file", () => {
   function csvFile(fileUrl: string, text: string): Route {
     return (url) => (url.href === fileUrl ? new Response(text) : undefined);
