@@ -15,6 +15,9 @@ import { testDatabaseUrl } from "../test/database";
 
 const db = createDatabase(testDatabaseUrl());
 
+// The game routes need no sign-in.
+const verifyAccessToken = async () => null;
+
 afterAll(async () => {
   await db.$client.end();
 });
@@ -161,7 +164,7 @@ describe("GET /api/games", () => {
       { bggId: 27710, name: "Catan Dice Game", yearPublished: 2007 },
       { bggId: 2807, name: "Catan Junior", yearPublished: 2011 },
     ]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games?q=catan");
 
@@ -192,7 +195,7 @@ describe("GET /api/games", () => {
       { bggId: 13, name: "Catan", yearPublished: 1995 },
       { bggId: 325, name: "Catan: Seafarers", yearPublished: 1997, isExpansion: true },
     ]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const withoutExpansions = await app.request("/api/games?q=catan");
     const withExpansions = await app.request("/api/games?q=catan&expansions=true");
@@ -216,7 +219,7 @@ describe("GET /api/games", () => {
       { bggId: 13, name: "Catan", yearPublished: 1995 },
       { bggId: 2807, name: "Catan Junior", yearPublished: 2011 },
     ]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games?q=catan");
 
@@ -243,7 +246,7 @@ describe("GET /api/games", () => {
         families: ["Digital Implementations: Steam"],
       },
     ]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games?q=catan");
 
@@ -265,7 +268,7 @@ describe("GET /api/games", () => {
         families: ["Digital Implementations: Steam"],
       },
     ]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games?q=catan&available=true");
 
@@ -282,7 +285,7 @@ describe("GET /api/games", () => {
       { bggId: 2807, name: "Catan Junior", yearPublished: 2011 },
       { bggId: 27710, name: "Catan Dice Game", yearPublished: 2007 },
     ]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games?q=catan&available=true");
 
@@ -298,7 +301,7 @@ describe("GET /api/games", () => {
       yearPublished: 2000,
     }));
     const { bgg, requests } = fakeBgg(catalog);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games?q=dungeon&page=3");
 
@@ -318,7 +321,7 @@ describe("GET /api/games", () => {
 
   it("rejects a request with no search text", async () => {
     const { bgg, requests } = fakeBgg([]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games?q=%20%20");
 
@@ -328,7 +331,7 @@ describe("GET /api/games", () => {
 
   it("reports when BGG is not available", async () => {
     const { bgg } = fakeBgg([], { down: true });
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games?q=catan");
 
@@ -349,7 +352,7 @@ describe("GET /api/games/:bggId", () => {
     const privateShelf = await addCollection("Private Shelf", { isPrivate: true });
     await addGame({ name: "Catan", bggId: 13 }, [parlour, kublacon, privateShelf]);
     const { bgg } = fakeBgg([{ bggId: 13, name: "Catan", yearPublished: 1995 }]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games/13");
 
@@ -408,7 +411,7 @@ describe("GET /api/games/:bggId", () => {
       { id: 70360, name: "Digital Implementations: Board Game Arena" },
     ]);
     const { bgg, requests } = fakeBgg([{ bggId: 13, name: "A newer name on BGG" }]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games/13");
 
@@ -442,7 +445,7 @@ describe("GET /api/games/:bggId", () => {
   it("asks BGG for a stored game that has no details", async () => {
     await addGame({ bggId: 13, name: "An old name" });
     const { bgg, requests } = fakeBgg([{ bggId: 13, name: "Catan" }]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games/13");
 
@@ -470,7 +473,7 @@ describe("GET /api/games/:bggId", () => {
         ],
       },
     ]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games/13");
 
@@ -488,7 +491,7 @@ describe("GET /api/games/:bggId", () => {
 
   it("gives an empty list of collections for a game that no collection owns", async () => {
     const { bgg } = fakeBgg([{ bggId: 822, name: "Carcassonne", yearPublished: 2000 }]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games/822");
 
@@ -516,7 +519,7 @@ describe("GET /api/games/:bggId", () => {
       { id: 77349, name: "Digital Implementations: Steam" },
     ]);
     const { bgg, requests } = fakeBgg([], { down: true });
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games/13");
 
@@ -538,7 +541,7 @@ describe("GET /api/games/:bggId", () => {
   it("does not cache a stored game without details that BGG does not know", async () => {
     await addGame({ bggId: 13, name: "Catan" });
     const { bgg } = fakeBgg([]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games/13");
 
@@ -549,7 +552,7 @@ describe("GET /api/games/:bggId", () => {
 
   it("reports when BGG is not available and the game is not stored", async () => {
     const { bgg } = fakeBgg([], { down: true });
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     const response = await app.request("/api/games/13");
 
@@ -558,7 +561,7 @@ describe("GET /api/games/:bggId", () => {
 
   it("answers 404 for a game that BGG does not know", async () => {
     const { bgg } = fakeBgg([]);
-    const app = createApp({ db, bgg });
+    const app = createApp({ db, bgg, verifyAccessToken });
 
     expect((await app.request("/api/games/999999")).status).toBe(404);
     expect((await app.request("/api/games/not-a-number")).status).toBe(404);

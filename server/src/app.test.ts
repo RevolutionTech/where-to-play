@@ -12,7 +12,11 @@ describe("GET /api/health", () => {
   });
 
   it("reports that the server and the database are up", async () => {
-    const app = createApp({ db, bgg: new BggClient({ apiToken: "test-token" }) });
+    const app = createApp({
+      db,
+      bgg: new BggClient({ apiToken: "test-token" }),
+      verifyAccessToken: async () => null,
+    });
 
     const response = await app.request("/api/health");
 
@@ -22,7 +26,11 @@ describe("GET /api/health", () => {
 
   it("reports an error when the database is unreachable", async () => {
     const unreachableDb = createDatabase("postgres://postgres:postgres@localhost:1/none");
-    const app = createApp({ db: unreachableDb, bgg: new BggClient({ apiToken: "test-token" }) });
+    const app = createApp({
+      db: unreachableDb,
+      bgg: new BggClient({ apiToken: "test-token" }),
+      verifyAccessToken: async () => null,
+    });
 
     const response = await app.request("/api/health");
 

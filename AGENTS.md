@@ -14,9 +14,12 @@ The app has a React SPA (`client/`) and an API server (`server/`). The server re
   - `src/routes/`: file-based routes (TanStack Router). `src/routeTree.gen.ts` is generated. Do not edit it.
   - `src/components/ui/`: shadcn/ui components. Add new ones with `pnpm dlx shadcn@latest add <name>` from `client/`.
   - `src/lib/api.ts`: typed API client (Hono RPC). It imports `AppType` from the server.
+  - `src/lib/auth.ts`: sign-in with Supabase Auth. It returns null when the `VITE_SUPABASE_` variables in `client/.env.example` are not set, and the site then has no sign-in. Tests pass a fake (`src/test/fake-auth.ts`). See `docs/decisions/0024-sign-in-and-favorites.md`.
 - `server/`: Hono API server. All routes are under `/api`.
-  - `src/app.ts`: `createApp({ db, bgg })` builds the app. It must not use Node-only APIs, so it can run on serverless runtimes. Each entry point creates the database client and the BGG client and passes them in, so tests can control them.
+  - `src/app.ts`: `createApp({ db, bgg, verifyAccessToken })` builds the app. It must not use Node-only APIs, so it can run on serverless runtimes. Each entry point creates the database client, the BGG client, and the token check, and passes them in, so tests can control them.
   - `src/games/routes.ts`: game search and game details. Search calls BGG at request time (`docs/decisions/0005-live-bgg-search.md`). Game details come from the database, and from BGG only when the database has no full details of the game (`docs/decisions/0023-game-page-from-database.md`).
+  - `src/auth/`: checks Supabase access tokens.
+  - `src/favorites/routes.ts`: the favorites of the signed-in user, under `/api/me/favorites`. Filter every query by the user ID from the token. Never add user data to `/api/games`, because a shared cache keeps those responses. See `docs/decisions/0024-sign-in-and-favorites.md`.
   - `src/bgg/client.ts`: the BGG API client. The server and the importer both use it.
   - `src/server.ts`: Node entry point for local development.
   - `src/vercel.ts`: entry point for the Vercel function. `pnpm build` bundles it into `dist/vercel.js`, and the root `api/index.js` loads that bundle.

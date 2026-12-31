@@ -34,6 +34,14 @@ async function asRole<Result>(
         INSERT INTO where_to_play.bgg_tag_removals (bgg_tag, bgg_id) VALUES ('access-test', 987001)`;
       await transaction`
         INSERT INTO where_to_play.unmatched_names (name) VALUES ('Access Test Name')`;
+      await transaction`
+        INSERT INTO bgg.families (id, name) VALUES (987001, 'Digital Implementations: Access Test')`;
+      await transaction`
+        INSERT INTO where_to_play.favorite_collections (user_id, collection_id)
+        VALUES ('00000000-0000-4000-8000-000000000001', 987001)`;
+      await transaction`
+        INSERT INTO where_to_play.favorite_digital_platforms (user_id, bgg_family_id)
+        VALUES ('00000000-0000-4000-8000-000000000001', 987001)`;
       await transaction.unsafe(`SET LOCAL ROLE ${role}`);
       result = await work(transaction);
       throw new Rollback();
@@ -155,6 +163,24 @@ describe("the authenticated role", () => {
 
     await expect(read).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
   });
+
+  it("cannot read the favorite collections", async () => {
+    const read = asRole(
+      "authenticated",
+      (transaction) => transaction`SELECT * FROM where_to_play.favorite_collections`,
+    );
+
+    await expect(read).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
+  });
+
+  it("cannot read the favorite digital platforms", async () => {
+    const read = asRole(
+      "authenticated",
+      (transaction) => transaction`SELECT * FROM where_to_play.favorite_digital_platforms`,
+    );
+
+    await expect(read).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
+  });
 });
 
 describe("the bg_shortlist_organizer role", () => {
@@ -260,6 +286,24 @@ describe("the bg_shortlist_organizer role", () => {
 
     await expect(read).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
   });
+
+  it("cannot read the favorite collections", async () => {
+    const read = asRole(
+      "bg_shortlist_organizer",
+      (transaction) => transaction`SELECT * FROM where_to_play.favorite_collections`,
+    );
+
+    await expect(read).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
+  });
+
+  it("cannot read the favorite digital platforms", async () => {
+    const read = asRole(
+      "bg_shortlist_organizer",
+      (transaction) => transaction`SELECT * FROM where_to_play.favorite_digital_platforms`,
+    );
+
+    await expect(read).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
+  });
 });
 
 describe("the anon role", () => {
@@ -276,6 +320,24 @@ describe("the anon role", () => {
     const read = asRole(
       "anon",
       (transaction) => transaction`SELECT * FROM where_to_play.collection_games`,
+    );
+
+    await expect(read).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
+  });
+
+  it("cannot read the favorite collections", async () => {
+    const read = asRole(
+      "anon",
+      (transaction) => transaction`SELECT * FROM where_to_play.favorite_collections`,
+    );
+
+    await expect(read).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
+  });
+
+  it("cannot read the favorite digital platforms", async () => {
+    const read = asRole(
+      "anon",
+      (transaction) => transaction`SELECT * FROM where_to_play.favorite_digital_platforms`,
     );
 
     await expect(read).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });

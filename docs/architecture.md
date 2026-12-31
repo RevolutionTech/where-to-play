@@ -14,6 +14,15 @@ Browser ──> client (React SPA) ──/api──> server (Hono) ──> Postg
 
 The client and server share one origin. In development, the Vite dev server sends `/api` requests to the server. In production, Vercel serves both the static files and `/api`. This removes the need for CORS configuration.
 
+## Sign-In and Favorites
+
+```
+Browser ──> Supabase Auth (Google)     only to sign in and get an access token
+Browser ──/api/me/favorites + token──> server ──> PostgreSQL
+```
+
+The server checks the token and reads the favorites of that user only. No cache keeps these responses. The `/api/games` responses are the same for every user. See [0024](decisions/0024-sign-in-and-favorites.md).
+
 ## Deployment
 
 Production runs on Vercel's free Hobby plan. Vercel serves `client/dist` and runs the server as one Node.js function. GitHub Actions migrates the database and deploys after CI passes on `main`. See [0006](decisions/0006-deployment.md) and [deployment.md](deployment.md).
