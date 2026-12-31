@@ -322,6 +322,7 @@ export const sourceKind = whereToPlay.enum("source_kind", [
   "cardboard_connect",
   "csv",
   "google_sheet",
+  "graphql",
   "json_api",
   "notion_database",
   "pdf",
@@ -334,7 +335,9 @@ export type ScraperRule = {
   attributes?: Record<string, string | string[]>;
 };
 
-export type JsonApiCondition = { path: string; greaterThan: number };
+export type JsonCondition =
+  | { path: string; greaterThan: number }
+  | { path: string; notContains: string };
 
 export type CsvCondition = { column: string; equals: string };
 
@@ -346,13 +349,25 @@ export type SourceConfigByKind = {
   // Columns are header names from the first row. bggIdColumn holds a BGG ID or a link to the game on BGG.
   csv: { url: string; nameColumn: string; bggIdColumn?: string; where?: CsvCondition[] };
   google_sheet: { url: string; sheetName?: string };
+  // A GraphQL API, with paths as for json_api. headers must hold public values only, because other apps can read this config.
+  graphql: {
+    url: string;
+    query: string;
+    headers?: Record<string, string>;
+    itemsPath: string;
+    namePath: string;
+    bggIdPath?: string;
+    where?: JsonCondition[];
+    // The path to a standard { hasNextPage endCursor } object. The query must then declare $cursor.
+    pageInfoPath?: string;
+  };
   // Each path is a dot-separated list of object keys. With no itemsPath, the response is the array.
   json_api: {
     url: string;
     itemsPath?: string;
     namePath: string;
     bggIdPath?: string;
-    where?: JsonApiCondition[];
+    where?: JsonCondition[];
     // Sends a POST with these fields as a form body, for APIs that return the list only to a form.
     form?: Record<string, string>;
     // Reads a paged API: requests the URL with this query parameter set to start, start + 1, and so on, until a page has no items.
