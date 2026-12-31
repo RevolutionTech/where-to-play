@@ -4,9 +4,11 @@ import { chunk } from "../chunk";
 import type { Database } from "../db/client";
 import {
   bggTagRemovals,
+  categories,
   collectionGames,
   collections,
   families,
+  gameCategories,
   gameFamilies,
   gameMechanics,
   gameNames,
@@ -14,6 +16,7 @@ import {
   mechanics,
   normalizeGameName,
   playerCountVotes,
+  publishers,
   unmatchedNames,
 } from "../db/schema";
 import { countPendingTagChanges, syncCollectionTags, type TagSyncResult } from "./bgg-tags";
@@ -288,8 +291,8 @@ export async function storedBggIds(db: DatabaseOrTransaction, bggIds: number[]) 
 const THINGS_PER_STATEMENT = 100;
 
 /**
- * Saves the games with their names and details: weight, mechanics, families, and the player
- * count poll. Returns the number of games that it saved.
+ * Saves the games with their names and details: weight, mechanics, families, categories, the
+ * primary publisher, and the player count poll. Returns the number of games that it saved.
  */
 export async function saveThings(db: DatabaseOrTransaction, things: BggThing[]) {
   const uniqueThings = [...new Map(things.map((thing) => [thing.bggId, thing])).values()];
@@ -300,6 +303,12 @@ export async function saveThings(db: DatabaseOrTransaction, things: BggThing[]) 
 }
 
 async function saveThingBatch(db: DatabaseOrTransaction, things: BggThing[]) {
+  // Games refer to publishers, so the publishers go first.
+  await saveLabels(
+    db,
+    publishers,
+    things.flatMap((thing) => thing.primaryPublisher ?? []),
+  );
   await db
     .insert(games)
     .values(
@@ -317,6 +326,7 @@ async function saveThingBatch(db: DatabaseOrTransaction, things: BggThing[]) {
         maxPlaytimeMinutes: thing.maxPlaytimeMinutes,
         bggRating: thing.bggRating,
         bggRank: thing.bggRank,
+        primaryPublisherId: thing.primaryPublisher?.id ?? null,
         detailsSyncedAt: sql`now()`,
       })),
     )
@@ -335,6 +345,7 @@ async function saveThingBatch(db: DatabaseOrTransaction, things: BggThing[]) {
         maxPlaytimeMinutes: sql`excluded.max_playtime_minutes`,
         bggRating: sql`excluded.bgg_rating`,
         bggRank: sql`excluded.bgg_rank`,
+        primaryPublisherId: sql`excluded.primary_publisher_id`,
         detailsSyncedAt: sql`excluded.details_synced_at`,
       },
     });
@@ -348,6 +359,7 @@ async function saveThingBatch(db: DatabaseOrTransaction, things: BggThing[]) {
   // A sync replaces these rows, so a mechanic that BGG removed from a game does not stay.
   await db.delete(gameMechanics).where(inArray(gameMechanics.bggId, bggIds));
   await db.delete(gameFamilies).where(inArray(gameFamilies.bggId, bggIds));
+  await db.delete(gameCategories).where(inArray(gameCategories.bggId, bggIds));
   await db.delete(playerCountVotes).where(inArray(playerCountVotes.bggId, bggIds));
 
   await saveLabels(
@@ -359,6 +371,11 @@ async function saveThingBatch(db: DatabaseOrTransaction, things: BggThing[]) {
     db,
     families,
     things.flatMap((thing) => thing.families),
+  );
+  await saveLabels(
+    db,
+    categories,
+    things.flatMap((thing) => thing.categories),
   );
   const links = (select: (thing: BggThing) => BggLabel[]) =>
     things.flatMap((thing) =>
@@ -379,6 +396,12 @@ async function saveThingBatch(db: DatabaseOrTransaction, things: BggThing[]) {
       .insert(gameFamilies)
       .values(familyLinks.map(({ bggId, id }) => ({ bggId, familyId: id })));
   }
+  const categoryLinks = links((thing) => thing.categories);
+  if (categoryLinks.length > 0) {
+    await db
+      .insert(gameCategories)
+      .values(categoryLinks.map(({ bggId, id }) => ({ bggId, categoryId: id })));
+  }
   const votes = things.flatMap((thing) =>
     thing.playerCountVotes.map((vote) => ({ bggId: thing.bggId, ...vote })),
   );
@@ -389,7 +412,7 @@ async function saveThingBatch(db: DatabaseOrTransaction, things: BggThing[]) {
 
 async function saveLabels(
   db: DatabaseOrTransaction,
-  table: typeof mechanics | typeof families,
+  table: typeof mechanics | typeof families | typeof categories | typeof publishers,
   labels: BggLabel[],
 ) {
   const uniqueLabels = [...new Map(labels.map((label) => [label.id, label])).values()];

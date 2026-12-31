@@ -127,6 +127,13 @@
       "when": 1797909471235,
       "tag": "0017_brave_black_knight",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798693049519,
+      "tag": "0018_categories_and_primary_publishers",
+      "breakpoints": true
     }
   ]
 }
