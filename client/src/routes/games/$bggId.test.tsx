@@ -68,7 +68,13 @@ describe("game details page", () => {
 
   it("lists digital implementations after the collections, with links to known platforms", async () => {
     stubApi(() =>
-      Response.json({ ...catan, digitalImplementations: ["Board Game Arena", "Boardgamecore"] }),
+      Response.json({
+        ...catan,
+        digitalImplementations: [
+          { bggFamilyId: 70360, name: "Board Game Arena" },
+          { bggFamilyId: 99999, name: "Boardgamecore" },
+        ],
+      }),
     );
 
     renderApp("/games/13");
@@ -99,7 +105,13 @@ describe("game details page", () => {
   });
 
   it("lists only digital implementations when no collection owns the game", async () => {
-    stubApi(() => Response.json({ ...catan, collections: [], digitalImplementations: ["Steam"] }));
+    stubApi(() =>
+      Response.json({
+        ...catan,
+        collections: [],
+        digitalImplementations: [{ bggFamilyId: 77349, name: "Steam" }],
+      }),
+    );
 
     renderApp("/games/13");
 

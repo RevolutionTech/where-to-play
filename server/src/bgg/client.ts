@@ -34,8 +34,6 @@ export type BggThing = BggStats & {
   description: string | null;
   thumbnailUrl: string | null;
   imageUrl: string | null;
-  /** Platform names, such as "Board Game Arena", from the game's BGG families. */
-  digitalImplementations: string[];
   /** The average complexity rating from 1 to 5. Null when nobody rated it. */
   weight: number | null;
   mechanics: BggLabel[];
@@ -50,6 +48,9 @@ export type BggThing = BggStats & {
 };
 
 export type BggLabel = { id: number; name: string };
+
+/** A platform on which people can play a game, such as "Board Game Arena". */
+export type DigitalImplementation = { bggFamilyId: number; name: string };
 
 /** The votes of the "suggested number of players" poll for one player count. */
 export type BggPlayerCountVote = {
@@ -522,11 +523,6 @@ function toThing(item: XmlItem): BggThing {
     description: description ? decodeHTML(description) : null,
     thumbnailUrl: textOf(item.thumbnail)?.trim() || null,
     imageUrl: textOf(item.image)?.trim() || null,
-    digitalImplementations: links.flatMap((link) =>
-      link.type === "boardgamefamily" && link.value?.startsWith(DIGITAL_IMPLEMENTATION_PREFIX)
-        ? [link.value.slice(DIGITAL_IMPLEMENTATION_PREFIX.length)]
-        : [],
-    ),
     weight: numberAttribute(ratings?.averageweight),
     mechanics: labelsOfType(links, "boardgamemechanic"),
     families: labelsOfType(links, "boardgamefamily"),
@@ -544,6 +540,17 @@ function toThing(item: XmlItem): BggThing {
     bggRating: numberAttribute(ratings?.average),
     bggRank: overallRank(ratings),
   };
+}
+
+/** BGG records each digital implementation of a game as a family. Returns them ordered by name. */
+export function toDigitalImplementations(families: BggLabel[]): DigitalImplementation[] {
+  return families
+    .filter((family) => family.name.startsWith(DIGITAL_IMPLEMENTATION_PREFIX))
+    .map((family) => ({
+      bggFamilyId: family.id,
+      name: family.name.slice(DIGITAL_IMPLEMENTATION_PREFIX.length),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function labelsOfType(links: XmlAttributes[], type: string): BggLabel[] {

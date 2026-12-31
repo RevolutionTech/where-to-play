@@ -1,6 +1,6 @@
 # 0005: Game Search Through the BGG API
 
-Status: accepted (2026-11-08)
+Status: accepted (2026-11-08). Superseded in part by [0023](0023-game-page-from-database.md): the game page reads a game with stored details from the database.
 
 ## Context
 
