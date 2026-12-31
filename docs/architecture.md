@@ -56,7 +56,7 @@ The same workflow runs `server/scripts/bgg-sync.ts` each night. It copies one BG
 
 ## Shared `bgg` Schema
 
-This repo owns the `bgg` schema and the sync that writes it. It holds BGG games, their names, and tables for BGG collections, plays, and tags. Another app, bg-shortlist, reads it. Row level security gives the `authenticated` and `bg_shortlist_organizer` roles read access and no write access. bg-shortlist is moving from the first role to the second, and `authenticated` will then lose its access. See [0022](decisions/0022-bg-shortlist-organizer-role.md).
+This repo owns the `bgg` schema and the sync that writes it. It holds BGG games, their names, and tables for BGG collections, plays, and tags. Another app, bg-shortlist, reads it. Row level security gives the `bg_shortlist_organizer` role read access and no write access. The `authenticated` role, which each signed-in user gets, has no access. See [0022](decisions/0022-bg-shortlist-organizer-role.md).
 
 Keep each change to `bgg` compatible with bg-shortlist. Add columns and tables freely. Do not rename, drop, or change the type of a column or table before you coordinate with bg-shortlist. See [0011](decisions/0011-shared-bgg-schema.md).
 

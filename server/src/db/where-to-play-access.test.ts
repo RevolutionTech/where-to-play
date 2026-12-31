@@ -61,89 +61,22 @@ afterAll(async () => {
 });
 
 describe("the authenticated role", () => {
-  it("reads the collections", async () => {
-    const rows = await asRole(
+  it("cannot read the collections", async () => {
+    const read = asRole(
       "authenticated",
-      (transaction) =>
-        transaction`SELECT id::int AS id, name, kind, location, is_private FROM where_to_play.collections WHERE id = 987001`,
+      (transaction) => transaction`SELECT * FROM where_to_play.collections`,
     );
 
-    expect(rows).toEqual([
-      {
-        id: 987001,
-        name: "Access Test Collection",
-        kind: "cafe",
-        location: "Oakland, CA",
-        is_private: true,
-      },
-    ]);
+    await expect(read).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
   });
 
-  it("reads the games in the collections", async () => {
-    const rows = await asRole(
+  it("cannot read the games in the collections", async () => {
+    const read = asRole(
       "authenticated",
-      (transaction) =>
-        transaction`SELECT collection_id::int AS collection_id, bgg_id FROM where_to_play.collection_games WHERE collection_id = 987001`,
+      (transaction) => transaction`SELECT * FROM where_to_play.collection_games`,
     );
 
-    expect(rows).toEqual([{ collection_id: 987001, bgg_id: 987001 }]);
-  });
-
-  it("cannot insert a collection", async () => {
-    const insert = asRole(
-      "authenticated",
-      (transaction) => transaction`
-        INSERT INTO where_to_play.collections (slug, name, kind, source_kind, source_config)
-        VALUES ('other', 'Other', 'cafe', 'csv', '{}')`,
-    );
-
-    await expect(insert).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
-  });
-
-  it("cannot update a collection", async () => {
-    const update = asRole(
-      "authenticated",
-      (transaction) => transaction`UPDATE where_to_play.collections SET name = 'Changed'`,
-    );
-
-    await expect(update).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
-  });
-
-  it("cannot delete a collection", async () => {
-    const remove = asRole(
-      "authenticated",
-      (transaction) => transaction`DELETE FROM where_to_play.collections`,
-    );
-
-    await expect(remove).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
-  });
-
-  it("cannot insert a game into a collection", async () => {
-    const insert = asRole(
-      "authenticated",
-      (transaction) =>
-        transaction`INSERT INTO where_to_play.collection_games (collection_id, bgg_id) VALUES (987001, 13)`,
-    );
-
-    await expect(insert).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
-  });
-
-  it("cannot update a game in a collection", async () => {
-    const update = asRole(
-      "authenticated",
-      (transaction) => transaction`UPDATE where_to_play.collection_games SET bgg_id = 13`,
-    );
-
-    await expect(update).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
-  });
-
-  it("cannot delete a game from a collection", async () => {
-    const remove = asRole(
-      "authenticated",
-      (transaction) => transaction`DELETE FROM where_to_play.collection_games`,
-    );
-
-    await expect(remove).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
+    await expect(read).rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
   });
 
   it("cannot read the pending BGG tag removals", async () => {

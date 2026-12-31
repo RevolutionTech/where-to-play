@@ -10,7 +10,7 @@ The database is in a Supabase project that bg-shortlist also uses. The organizer
 
 ## Options Considered
 
-- **Supabase Auth in the shared project.** Free, and it is there already. The two apps share the accounts and the auth settings. Each public user gets the `authenticated` role, which can read data of the organizer until [0022](0022-bg-shortlist-organizer-role.md) is complete.
+- **Supabase Auth in the shared project.** Free, and it is there already. The two apps share the accounts and the auth settings. Each public user gets the `authenticated` role, so that role must not read data of the organizer ([0022](0022-bg-shortlist-organizer-role.md)).
 - **Supabase Auth in a separate project.** The two apps share nothing. It needs a second project, and a free account has a limit of two active projects. It also pauses when it is idle.
 - **Better Auth.** An auth library that runs in our server. We would own the user tables, the sessions, and their security. It is more code to keep correct.
 - **Clerk or Auth0.** Hosted and complete. They add a second service and its limits and terms, for one button.
@@ -27,7 +27,7 @@ The database is in a Supabase project that bg-shortlist also uses. The organizer
 
 ## Consequences
 
-- Public sign-up must stay off until step 3 of [0022](0022-bg-shortlist-organizer-role.md) is in production.
+- Public sign-up must stay off until the migration for step 3 of [0022](0022-bg-shortlist-organizer-role.md) is in production.
 - The auth settings of the project apply to both apps: sign-up, CAPTCHA, passkeys, the Site URL, the redirect URLs, and the rate limits. Check bg-shortlist before you change one.
 - This app deletes favorites only. It does not delete an account, because the account is shared, and its deletion also removes the access to bg-shortlist. A person deletes an account by hand, on request.
 - When an account is deleted by hand, its favorites stay. Delete them from both tables too.

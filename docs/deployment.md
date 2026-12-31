@@ -67,7 +67,7 @@ In Supabase, open **Authentication → URL Configuration**. Add `https://<domain
 
 ### Launch Order
 
-1. Complete step 3 of [0022](decisions/0022-bg-shortlist-organizer-role.md) in production.
+1. Deploy the migration for step 3 of [0022](decisions/0022-bg-shortlist-organizer-role.md) to production.
 2. Deploy this app. The migration creates the favorites tables.
 3. Set up the Google provider and the redirect URL.
 4. Add the three variables in Vercel, and deploy again.

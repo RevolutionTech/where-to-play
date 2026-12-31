@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12-20)
 
-See [0022](0022-bg-shortlist-organizer-role.md): the `bg_shortlist_organizer` role also reads the `bgg` schema, and it will replace the access of `authenticated`.
+See [0022](0022-bg-shortlist-organizer-role.md): the `bg_shortlist_organizer` role reads the `bgg` schema now. It replaced the access of `authenticated`, which can read nothing here. A new `bgg` table needs its policy and its grant for `bg_shortlist_organizer` only.
 
 ## Context
 

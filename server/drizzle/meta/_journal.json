@@ -169,6 +169,13 @@
       "when": 1798756262387,
       "tag": "0023_favorites",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798759232155,
+      "tag": "0024_remove_authenticated_access",
+      "breakpoints": true
     }
   ]
 }
