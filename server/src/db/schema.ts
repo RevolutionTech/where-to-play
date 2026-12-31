@@ -8,6 +8,7 @@ import {
   integer,
   jsonb,
   pgPolicy,
+  pgRole,
   pgSchema,
   primaryKey,
   real,
@@ -33,13 +34,25 @@ const timestamps = {
 // writes it. Another app, bg-shortlist, reads it. See docs/decisions/0011-shared-bgg-schema.md.
 export const bgg = pgSchema("bgg");
 
-/** Other apps read `bgg` as the `authenticated` role. They can read each table and write none. */
-function readableByAuthenticated(tableName: string) {
-  return pgPolicy(`${tableName}_select_authenticated`, {
-    for: "select",
-    to: authenticatedRole,
-    using: sql`true`,
-  });
+// bg-shortlist switches to this role for its organizer only, so it can read data that other
+// signed-in users must not. A migration creates the role, so Drizzle must not manage it.
+// See docs/decisions/0022-bg-shortlist-organizer-role.md.
+const bgShortlistOrganizerRole = pgRole("bg_shortlist_organizer").existing();
+
+/** bg-shortlist reads these tables. Both roles can read each row and write none. */
+function readableByBgShortlist(tableName: string) {
+  return [
+    pgPolicy(`${tableName}_select_authenticated`, {
+      for: "select",
+      to: authenticatedRole,
+      using: sql`true`,
+    }),
+    pgPolicy(`${tableName}_select_bg_shortlist_organizer`, {
+      for: "select",
+      to: bgShortlistOrganizerRole,
+      using: sql`true`,
+    }),
+  ];
 }
 
 export const gameType = bgg.enum("game_type", ["base_game", "expansion"]);
@@ -51,7 +64,7 @@ export const publishers = bgg.table(
     id: integer("id").primaryKey(),
     name: text("name").notNull(),
   },
-  () => [readableByAuthenticated("publishers")],
+  () => readableByBgShortlist("publishers"),
 );
 
 export const games = bgg.table(
@@ -80,7 +93,7 @@ export const games = bgg.table(
   (table) => [
     index("games_details_synced_at_idx").on(table.detailsSyncedAt),
     index("games_primary_publisher_id_idx").on(table.primaryPublisherId),
-    readableByAuthenticated("games"),
+    ...readableByBgShortlist("games"),
   ],
 );
 
@@ -116,7 +129,7 @@ export const gameNames = bgg.table(
       sql`${table.nameNormalized} extensions.gin_trgm_ops`,
     ),
     index("game_names_bgg_id_idx").on(table.bggId),
-    readableByAuthenticated("game_names"),
+    ...readableByBgShortlist("game_names"),
   ],
 );
 
@@ -127,7 +140,7 @@ export const mechanics = bgg.table(
     id: integer("id").primaryKey(),
     name: text("name").notNull(),
   },
-  () => [readableByAuthenticated("mechanics")],
+  () => readableByBgShortlist("mechanics"),
 );
 
 export const gameMechanics = bgg.table(
@@ -142,7 +155,7 @@ export const gameMechanics = bgg.table(
   },
   (table) => [
     primaryKey({ columns: [table.bggId, table.mechanicId] }),
-    readableByAuthenticated("game_mechanics"),
+    ...readableByBgShortlist("game_mechanics"),
   ],
 );
 
@@ -153,7 +166,7 @@ export const families = bgg.table(
     id: integer("id").primaryKey(),
     name: text("name").notNull(),
   },
-  () => [readableByAuthenticated("families")],
+  () => readableByBgShortlist("families"),
 );
 
 export const gameFamilies = bgg.table(
@@ -168,7 +181,7 @@ export const gameFamilies = bgg.table(
   },
   (table) => [
     primaryKey({ columns: [table.bggId, table.familyId] }),
-    readableByAuthenticated("game_families"),
+    ...readableByBgShortlist("game_families"),
   ],
 );
 
@@ -179,7 +192,7 @@ export const categories = bgg.table(
     id: integer("id").primaryKey(),
     name: text("name").notNull(),
   },
-  () => [readableByAuthenticated("categories")],
+  () => readableByBgShortlist("categories"),
 );
 
 export const gameCategories = bgg.table(
@@ -195,7 +208,7 @@ export const gameCategories = bgg.table(
   (table) => [
     primaryKey({ columns: [table.bggId, table.categoryId] }),
     index("game_categories_category_id_idx").on(table.categoryId),
-    readableByAuthenticated("game_categories"),
+    ...readableByBgShortlist("game_categories"),
   ],
 );
 
@@ -214,7 +227,7 @@ export const playerCountVotes = bgg.table(
   },
   (table) => [
     primaryKey({ columns: [table.bggId, table.playerCount, table.isPlus] }),
-    readableByAuthenticated("player_count_votes"),
+    ...readableByBgShortlist("player_count_votes"),
   ],
 );
 
@@ -224,7 +237,7 @@ export const users = bgg.table(
     username: text("username").primaryKey(),
     syncedAt: timestamp("synced_at", { withTimezone: true }),
   },
-  () => [readableByAuthenticated("users")],
+  () => readableByBgShortlist("users"),
 );
 
 export const collectionItems = bgg.table(
@@ -253,7 +266,7 @@ export const collectionItems = bgg.table(
   (table) => [
     index("collection_items_username_idx").on(table.username),
     index("collection_items_bgg_id_idx").on(table.bggId),
-    readableByAuthenticated("collection_items"),
+    ...readableByBgShortlist("collection_items"),
   ],
 );
 
@@ -276,7 +289,7 @@ export const plays = bgg.table(
     check("plays_player_count_positive", sql`${table.playerCount} > 0`),
     index("plays_username_idx").on(table.username),
     index("plays_bgg_id_idx").on(table.bggId),
-    readableByAuthenticated("plays"),
+    ...readableByBgShortlist("plays"),
   ],
 );
 
@@ -293,7 +306,7 @@ export const gameTags = bgg.table(
   },
   (table) => [
     primaryKey({ columns: [table.username, table.bggId, table.tag] }),
-    readableByAuthenticated("game_tags"),
+    ...readableByBgShortlist("game_tags"),
   ],
 );
 
@@ -307,7 +320,7 @@ export const syncRuns = bgg.table(
     status: text("status").notNull(),
     error: text("error"),
   },
-  () => [readableByAuthenticated("sync_runs")],
+  () => readableByBgShortlist("sync_runs"),
 );
 
 export const collectionKind = whereToPlay.enum("collection_kind", [
@@ -398,8 +411,8 @@ export type SourceConfigByKind = {
 
 export type SourceConfig = SourceConfigByKind[keyof SourceConfigByKind];
 
-// bg-shortlist reads "collections" and "collection_games" as the `authenticated` role.
-// See docs/decisions/0013-shared-collections-read-access.md.
+// bg-shortlist reads "collections" and "collection_games".
+// See docs/decisions/0013-shared-collections-read-access.md and 0022-bg-shortlist-organizer-role.md.
 export const collections = whereToPlay.table(
   "collections",
   {
@@ -417,7 +430,7 @@ export const collections = whereToPlay.table(
     sourceConfig: jsonb("source_config").$type<SourceConfig>().notNull(),
     ...timestamps,
   },
-  () => [readableByAuthenticated("collections")],
+  () => readableByBgShortlist("collections"),
 );
 
 export const collectionGames = whereToPlay.table(
@@ -435,7 +448,7 @@ export const collectionGames = whereToPlay.table(
   (table) => [
     primaryKey({ columns: [table.collectionId, table.bggId] }),
     index("collection_games_bgg_id_idx").on(table.bggId),
-    readableByAuthenticated("collection_games"),
+    ...readableByBgShortlist("collection_games"),
   ],
 );
 
@@ -456,7 +469,7 @@ export const bggTagRemovals = whereToPlay
     },
     (table) => [primaryKey({ columns: [table.bggTag, table.bggId] })],
   )
-  // No policy: `authenticated` has USAGE on the schema, and this table stays closed to it.
+  // No policy: the roles of bg-shortlist have USAGE on the schema, and this table stays closed to them.
   .enableRLS();
 
 export const unmatchedNameStatus = whereToPlay.enum("unmatched_name_status", [
@@ -478,5 +491,5 @@ export const unmatchedNames = whereToPlay
     status: unmatchedNameStatus("status").notNull().default("pending"),
     ...timestamps,
   })
-  // No policy: `authenticated` has USAGE on the schema, and this table stays closed to it.
+  // No policy: the roles of bg-shortlist have USAGE on the schema, and this table stays closed to them.
   .enableRLS();

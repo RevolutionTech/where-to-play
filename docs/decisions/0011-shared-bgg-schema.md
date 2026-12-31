@@ -2,6 +2,8 @@
 
 Status: accepted (2026-12-20)
 
+See [0022](0022-bg-shortlist-organizer-role.md): the `bg_shortlist_organizer` role also reads the `bgg` schema, and it will replace the access of `authenticated`.
+
 ## Context
 
 A second app, bg-shortlist, needs BGG game data too: games, names, a user's BGG collection, plays, and tags. Until now, this repo kept games in `where_to_play.games` and `where_to_play.game_names`, and the weekly importer wrote them. Two apps that each fetch and store the same BGG data would duplicate work and differ over time.
