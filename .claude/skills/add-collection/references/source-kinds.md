@@ -11,6 +11,7 @@ How to recognize each source kind, and how to find the values of its `sourceConf
 | `google_sheet` | `docs.google.com/spreadsheets/d/<id>` | No |
 | `csv` | A CSV file; a Google Sheet link with `/d/e/2PACX-...` and `output=csv`, often seen in network requests | Only with `bggIdColumn` |
 | `json_api` | Any page that loads the list in one JSON response, or in pages that a page number selects | Only with `bggIdPath` |
+| `graphql` | A page that loads the list with POST requests to a GraphQL API (`graphql` or `graphql.json` in the address) | Only with `bggIdPath` |
 | `notion_database` | A `notion.site` page, or an `/ebd/` iframe; requests to `/api/v3/queryCollection` | No |
 | `pdf` | A link to a `.pdf` file whose text you can select, with one game name on each line | No |
 | `web_page` | A page (or a list of pages with "next" links) whose HTML from `curl` has the game names in it | No |
@@ -100,10 +101,33 @@ See `docs/decisions/0008-json-api-source.md`.
 - `itemsPath` is the path to the array of items. Leave it out when the response is the array.
 - Paths are object keys joined by dots (`shelf.code`). They have no array indexes or wildcards.
 - Use `where` to leave out items that the location does not have for play, for example games that it only sells, or games that it sold or lost. Look for a field such as a copy count or a status. Keep games that are archived, in storage, or checked out: the location still owns them, and a player can ask for them.
+- A `greaterThan` condition keeps an item only when its value is a larger number. A `notContains` condition, such as `{ "path": "flags", "notContains": "Missing" }`, leaves out an item when its text or array contains the value. It keeps an item with no value.
 - Use `form` when the API returns the list only to a POST with form fields, for example `{ "post": "location_id=1&search=" }`. Copy the fields from the request in the browser's network requests. With `form`, the source sends a POST; without it, a GET.
 - `bggIdPath` can hold a BGG ID or a link to the game on BoardGameGeek.
 - Use `pagination` when the API returns a few items for each request and takes a page number in the query string, for example `{ "param": "page", "start": 0 }`. The source requests the URL with `param` set to `start`, then `start + 1`, and so on. It stops at the first page with no items. It waits 1 second between requests. It fails after 500 pages. Set `start` to the first page number that the API accepts (0 or 1). `url` can have other query parameters. The source keeps them.
-- Without `pagination`, the source makes one request. It has no request headers and no condition other than `greaterThan`. If the API needs one of these, see "When no source kind fits" in `SKILL.md`. Before you decide that the API has pages, try parameters that return everything, for example `?per_page=1000`, `?limit=10000`, or `?all=1`.
+- Without `pagination`, the source makes one request. It has no request headers, and no conditions other than `greaterThan` and `notContains`. If the API needs one of these, see "When no source kind fits" in `SKILL.md`. Before you decide that the API has pages, try parameters that return everything, for example `?per_page=1000`, `?limit=10000`, or `?all=1`.
+
+## graphql
+
+```json
+{
+  "url": "https://library.example/api/graphql.json",
+  "query": "query($cursor:String){games(first:250,after:$cursor){nodes{title bggId} pageInfo{hasNextPage endCursor}}}",
+  "headers": { "X-Access-Token": "<public token>" },
+  "itemsPath": "data.games.nodes",
+  "namePath": "title",
+  "bggIdPath": "bggId",
+  "pageInfoPath": "data.games.pageInfo"
+}
+```
+
+See `docs/decisions/0018-graphql-source.md`.
+
+- Find the request in the browser's network requests: a POST with a `query` field in its JSON body. Copy the address and the query. Then send it with `curl`, to make sure that it works with no cookies.
+- Some APIs need a token in a request header, for example `X-Shopify-Storefront-Access-Token`. Find the token in the request headers, or in the page HTML (for Shopify, the `data-storefront-token` attribute).
+- Put only public values in `headers`: values that the website sends to every visitor. Other apps can read the config. Do not commit a token.
+- `itemsPath`, `namePath`, `bggIdPath`, and `where` work as for `json_api`. Use query aliases to give each value a stable path.
+- Use `pageInfoPath` when the API returns pages. The query must declare `$cursor`, pass it to `after`, and select `pageInfo{hasNextPage endCursor}`. Without `pageInfoPath`, the source makes one request.
 
 ## web_page
 

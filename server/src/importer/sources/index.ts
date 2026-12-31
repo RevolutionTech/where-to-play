@@ -5,6 +5,7 @@ import { fetchAirtableSharedPage } from "./airtable-shared-page";
 import { fetchCardboardConnectLibrary } from "./cardboard-connect";
 import { fetchCsv } from "./csv";
 import { fetchGoogleSheet } from "./google-sheet";
+import { fetchGraphql } from "./graphql";
 import { fetchJsonApi } from "./json-api";
 import { fetchNotionDatabase } from "./notion-database";
 import { fetchPdf } from "./pdf";
@@ -71,6 +72,8 @@ async function fetchFromSource(
         fetch: context.fetch,
         apiKey: context.googleSheetsApiKey,
       });
+    case "graphql":
+      return fetchGraphql(sourceConfig as SourceConfigByKind["graphql"], context);
     case "json_api":
       return fetchJsonApi(sourceConfig as SourceConfigByKind["json_api"], context);
     case "notion_database":

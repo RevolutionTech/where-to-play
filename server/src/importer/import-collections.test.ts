@@ -946,6 +946,31 @@ describe("importing a JSON API", () => {
     expect(await gamesIn("library")).toEqual(["Blank Slate"]);
   });
 
+  it("leaves out an item whose value contains the text of a notContains condition", async () => {
+    await addCollection("library", "json_api", {
+      url: "https://library.example/api/games",
+      namePath: "title",
+      where: [{ path: "status", notContains: "Lost" }],
+    });
+    await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    await addGame("Root", 237182);
+    const web = fakeWeb(
+      jsonApi("https://library.example/api/games", [
+        { title: "Azul", status: "On the shelf" },
+        { title: "Catan", status: "Lost in 2025" },
+        { title: "Root" },
+      ]),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
+    expect(await gamesIn("library")).toEqual(["Azul", "Root"]);
+  });
+
   it("fails, and keeps the collection's games, when the API ignores the page parameter", async () => {
     const collection = await addCollection("library", "json_api", {
       url: "https://library.example/api/records",
@@ -964,6 +989,218 @@ describe("importing a JSON API", () => {
     expect(report).toMatchObject({
       outcome: "failed",
       reason: expect.stringContaining("page limit"),
+    });
+    expect(await gamesIn("library")).toEqual(["Azul"]);
+  });
+});
+
+describe("importing a GraphQL API", () => {
+  const apiUrl = "https://library.example/api/graphql.json";
+
+  function graphqlApi(body: unknown): Route {
+    return (url) => (url.href === apiUrl ? Response.json(body) : undefined);
+  }
+
+  it("reads every page by cursor, with the query and the headers of the config", async () => {
+    const query = "query($cursor:String){games(after:$cursor){nodes{title bggId}}}";
+    await addCollection("library", "graphql", {
+      url: apiUrl,
+      query,
+      headers: { "X-Access-Token": "invented-public-token" },
+      itemsPath: "data.games.nodes",
+      namePath: "title",
+      bggIdPath: "bggId",
+      pageInfoPath: "data.games.pageInfo",
+    });
+    await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    await addGame("Root", 237182);
+    const web = fakeWeb(
+      (url, init) => {
+        if (url.href !== apiUrl || init.method !== "POST") return undefined;
+        const headers = new Headers(init.headers);
+        if (headers.get("x-access-token") !== "invented-public-token") return undefined;
+        if (headers.get("content-type") !== "application/json") return undefined;
+        const request = JSON.parse(String(init.body));
+        if (request.query !== query) return undefined;
+        if (request.variables?.cursor === null) {
+          return Response.json({
+            data: {
+              games: {
+                nodes: [{ title: "Azul" }, { title: "Catan: Base Game", bggId: "13" }],
+                pageInfo: { hasNextPage: true, endCursor: "after-catan" },
+              },
+            },
+          });
+        }
+        if (request.variables?.cursor === "after-catan") {
+          return Response.json({
+            data: {
+              games: {
+                nodes: [{ title: "Root" }],
+                pageInfo: { hasNextPage: false, endCursor: "after-root" },
+              },
+            },
+          });
+        }
+        return undefined;
+      },
+      bggThings({ bggId: 13, name: "Catan" }),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 3 });
+    expect(await gamesIn("library")).toEqual(["Azul", "Catan", "Root"]);
+  });
+
+  it("makes one request with no variables when the config has no page info path", async () => {
+    await addCollection("library", "graphql", {
+      url: apiUrl,
+      query: "{games{nodes{title} pageInfo{hasNextPage endCursor}}}",
+      itemsPath: "data.games.nodes",
+      namePath: "title",
+    });
+    await addGame("Azul", 230802);
+    const web = fakeWeb(
+      (url, init) => {
+        if (url.href !== apiUrl || "variables" in JSON.parse(String(init.body))) return undefined;
+        return Response.json({
+          data: {
+            games: {
+              nodes: [{ title: "Azul" }],
+              pageInfo: { hasNextPage: true, endCursor: "after-azul" },
+            },
+          },
+        });
+      },
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 1 });
+    expect(await gamesIn("library")).toEqual(["Azul"]);
+  });
+
+  it("leaves out an item whose text or array contains the text of a notContains condition", async () => {
+    await addCollection("library", "graphql", {
+      url: apiUrl,
+      query: "{games{title flags}}",
+      itemsPath: "data.games",
+      namePath: "title",
+      where: [{ path: "flags.value", notContains: "Missing" }],
+    });
+    await addGame("Azul", 230802);
+    await addGame("Brass: Birmingham", 224517);
+    await addGame("Catan", 13);
+    await addGame("Root", 237182);
+    await addGame("Wingspan", 266192);
+    const web = fakeWeb(
+      graphqlApi({
+        data: {
+          games: [
+            { title: "Azul", flags: { value: '["Label"]' } },
+            { title: "Brass: Birmingham", flags: { value: '["Label","Missing"]' } },
+            { title: "Catan", flags: { value: ["Missing"] } },
+            { title: "Root", flags: null },
+            { title: "Wingspan" },
+          ],
+        },
+      }),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 3 });
+    expect(await gamesIn("library")).toEqual(["Azul", "Root", "Wingspan"]);
+  });
+
+  it("fails, and keeps the collection's games, when a 200 response has errors and partial data", async () => {
+    const collection = await addCollection("library", "graphql", {
+      url: apiUrl,
+      query: "{games{title}}",
+      itemsPath: "data.games",
+      namePath: "title",
+    });
+    const azul = await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
+    const web = fakeWeb(
+      graphqlApi({
+        data: { games: [{ title: "Azul" }, { title: "Catan" }] },
+        errors: [{ message: "Throttled" }, { message: "", extensions: { code: "ACCESS_DENIED" } }],
+      }),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringContaining("Throttled; ACCESS_DENIED"),
+    });
+    expect(await gamesIn("library")).toEqual(["Azul"]);
+  });
+
+  it("fails, and keeps the collection's games, when the page info is missing", async () => {
+    const collection = await addCollection("library", "graphql", {
+      url: apiUrl,
+      query: "query($cursor:String){games(after:$cursor){nodes{title}}}",
+      itemsPath: "data.games.nodes",
+      namePath: "title",
+      pageInfoPath: "data.games.pageInfo",
+    });
+    const azul = await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
+    const web = fakeWeb(
+      graphqlApi({ data: { games: { nodes: [{ title: "Azul" }, { title: "Catan" }] } } }),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringContaining('"data.games.pageInfo"'),
+    });
+    expect(await gamesIn("library")).toEqual(["Azul"]);
+  });
+
+  it("fails, and keeps the collection's games, when the cursor does not change", async () => {
+    const collection = await addCollection("library", "graphql", {
+      url: apiUrl,
+      query: "query($cursor:String){games(after:$cursor){nodes{title}}}",
+      itemsPath: "data.games.nodes",
+      namePath: "title",
+      pageInfoPath: "data.games.pageInfo",
+    });
+    const azul = await addGame("Azul", 230802);
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
+    const web = fakeWeb(
+      graphqlApi({
+        data: {
+          games: {
+            nodes: [{ title: "Azul" }],
+            pageInfo: { hasNextPage: true, endCursor: "stuck" },
+          },
+        },
+      }),
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringContaining('"endCursor"'),
     });
     expect(await gamesIn("library")).toEqual(["Azul"]);
   });

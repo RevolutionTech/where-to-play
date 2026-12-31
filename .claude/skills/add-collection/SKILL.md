@@ -65,7 +65,7 @@ Look at the library in two ways:
 When more than one source can read the library, prefer them in this order:
 
 1. The source that the location itself links to as its game list. A list that the location does not keep current gives wrong results.
-2. A source with BGG IDs (`bgg_collection`, `cardboard_connect`, `tabletop_events`, or `json_api` with `bggIdPath`). A BGG ID matches a game with no doubt. A name can match no game, or the wrong game.
+2. A source with BGG IDs (`bgg_collection`, `cardboard_connect`, `tabletop_events`, or `json_api` or `graphql` with `bggIdPath`). A BGG ID matches a game with no doubt. A name can match no game, or the wrong game.
 3. A source that reads structured data (an API or a sheet) before one that scrapes a page. Page layouts change more often than APIs.
 
 If no source kind can read the library, go to "When no source kind fits" below.
