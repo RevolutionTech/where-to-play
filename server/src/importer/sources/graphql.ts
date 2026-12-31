@@ -3,7 +3,7 @@ import { ensureOk, type Fetch, type Sleep } from "../../http";
 import type { SourceGame } from "./index";
 import { itemsAt, MAX_PAGES, PAGE_GAP_MS, toSourceGames, valueAt } from "./json-items";
 
-/** Reads one GraphQL response, or all pages by cursor. See docs/decisions/0018-graphql-source.md. */
+/** Reads one GraphQL response, or all pages by cursor. See docs/decisions/0019-graphql-source.md. */
 export async function fetchGraphql(
   {
     url,

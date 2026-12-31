@@ -45,4 +45,4 @@ The source does not support these features yet. Add each one as an optional conf
 - **Errors in the body.** Cardboard Connect reports errors in a 200 response. `json_api` checks only the HTTP status.
 - **Other conditions.** `where` supports only `greaterThan` and `notContains`.
 
-For a GraphQL API, use the `graphql` source. It sends headers and checks for errors in the body. See [0018](0018-graphql-source.md).
+For a GraphQL API, use the `graphql` source. It sends headers and checks for errors in the body. See [0019](0019-graphql-source.md).

@@ -121,7 +121,7 @@ See `docs/decisions/0008-json-api-source.md`.
 }
 ```
 
-See `docs/decisions/0018-graphql-source.md`.
+See `docs/decisions/0019-graphql-source.md`.
 
 - Find the request in the browser's network requests: a POST with a `query` field in its JSON body. Copy the address and the query. Then send it with `curl`, to make sure that it works with no cookies.
 - Some APIs need a token in a request header, for example `X-Shopify-Storefront-Access-Token`. Find the token in the request headers, or in the page HTML (for Shopify, the `data-storefront-token` attribute).

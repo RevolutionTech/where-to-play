@@ -40,6 +40,12 @@ export type BggThing = BggStats & {
   weight: number | null;
   mechanics: BggLabel[];
   families: BggLabel[];
+  categories: BggLabel[];
+  /**
+   * The first publisher that BGG lists. BGG lists its primary publishers first, but the XML API
+   * does not mark them, so this can be wrong. Finding the mark would cost a request for each game.
+   */
+  primaryPublisher: BggLabel | null;
   playerCountVotes: BggPlayerCountVote[];
 };
 
@@ -524,6 +530,8 @@ function toThing(item: XmlItem): BggThing {
     weight: numberAttribute(ratings?.averageweight),
     mechanics: labelsOfType(links, "boardgamemechanic"),
     families: labelsOfType(links, "boardgamefamily"),
+    categories: labelsOfType(links, "boardgamecategory"),
+    primaryPublisher: labelsOfType(links, "boardgamepublisher")[0] ?? null,
     playerCountVotes: toPlayerCountVotes(
       // The parser makes every "name" an array, the attribute of a poll included.
       polls.find((poll) => poll.name?.includes("suggested_numplayers"))?.results ?? [],

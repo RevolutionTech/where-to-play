@@ -1,4 +1,4 @@
-# 0018: GraphQL Source
+# 0019: GraphQL Source
 
 Status: accepted (2026-12-30)
 

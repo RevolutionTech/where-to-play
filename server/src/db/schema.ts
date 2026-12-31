@@ -44,6 +44,16 @@ function readableByAuthenticated(tableName: string) {
 
 export const gameType = bgg.enum("game_type", ["base_game", "expansion"]);
 
+export const publishers = bgg.table(
+  "publishers",
+  {
+    // The BGG ID of the publisher.
+    id: integer("id").primaryKey(),
+    name: text("name").notNull(),
+  },
+  () => [readableByAuthenticated("publishers")],
+);
+
 export const games = bgg.table(
   "games",
   {
@@ -60,12 +70,16 @@ export const games = bgg.table(
     type: gameType("type"),
     weight: real("weight"),
     imageUrl: text("image_url"),
+    primaryPublisherId: integer("primary_publisher_id").references(() => publishers.id, {
+      onDelete: "set null",
+    }),
     // When a sync last saved the full thing details (weight, mechanics, families, polls).
     detailsSyncedAt: timestamp("details_synced_at", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
     index("games_details_synced_at_idx").on(table.detailsSyncedAt),
+    index("games_primary_publisher_id_idx").on(table.primaryPublisherId),
     readableByAuthenticated("games"),
   ],
 );
@@ -155,6 +169,33 @@ export const gameFamilies = bgg.table(
   (table) => [
     primaryKey({ columns: [table.bggId, table.familyId] }),
     readableByAuthenticated("game_families"),
+  ],
+);
+
+export const categories = bgg.table(
+  "categories",
+  {
+    // The BGG ID of the category.
+    id: integer("id").primaryKey(),
+    name: text("name").notNull(),
+  },
+  () => [readableByAuthenticated("categories")],
+);
+
+export const gameCategories = bgg.table(
+  "game_categories",
+  {
+    bggId: integer("bgg_id")
+      .notNull()
+      .references(() => games.bggId, { onDelete: "cascade" }),
+    categoryId: integer("category_id")
+      .notNull()
+      .references(() => categories.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.bggId, table.categoryId] }),
+    index("game_categories_category_id_idx").on(table.categoryId),
+    readableByAuthenticated("game_categories"),
   ],
 );
 
