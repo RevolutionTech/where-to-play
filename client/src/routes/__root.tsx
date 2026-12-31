@@ -3,7 +3,9 @@ import { createRootRouteWithContext, Link, Outlet } from "@tanstack/react-router
 import { SessionProvider } from "@/components/session";
 import { SignInError } from "@/components/sign-in-error";
 import type { Auth } from "@/lib/auth";
-import { REQUEST_COLLECTION_FORM_URL } from "@/lib/links";
+
+const REQUEST_COLLECTION_FORM_URL =
+  "https://docs.google.com/forms/d/e/1FAIpQLSeHI7dHt4y1ZyuO1WPnh8zQaZZTTQku1L92HOzWf9hUtjo_Tg/viewform";
 
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient;

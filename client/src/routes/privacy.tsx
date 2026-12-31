@@ -1,8 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { REQUEST_COLLECTION_FORM_URL } from "@/lib/links";
 
-const REPOSITORY_ISSUES_URL = "https://github.com/RevolutionTech/where-to-play/issues";
+const CONTACT_EMAIL = "where-to-play@googlegroups.com";
 
 export const Route = createFileRoute("/privacy")({
   component: PrivacyPage,
@@ -39,10 +38,14 @@ function PrivacyPage() {
       </Section>
       <Section title="Delete your account">
         <p>
-          Open an <ExternalTextLink href={REPOSITORY_ISSUES_URL}>issue on GitHub</ExternalTextLink>{" "}
-          or use the{" "}
-          <ExternalTextLink href={REQUEST_COLLECTION_FORM_URL}>request form</ExternalTextLink>.
-          GitHub issues are public, so do not put personal details in them.
+          Send an email to{" "}
+          <a
+            href={`mailto:${CONTACT_EMAIL}`}
+            className="font-medium text-brand-teal underline underline-offset-4"
+          >
+            {CONTACT_EMAIL}
+          </a>{" "}
+          from the address that you sign in with. We then delete your account and your favorites.
         </p>
       </Section>
     </main>
@@ -55,18 +58,5 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h2 className="text-lg font-semibold">{title}</h2>
       {children}
     </section>
-  );
-}
-
-function ExternalTextLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="font-medium text-brand-teal underline underline-offset-4"
-    >
-      {children}
-    </a>
   );
 }
