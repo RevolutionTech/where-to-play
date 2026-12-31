@@ -9,6 +9,7 @@ import { fetchGoogleSheet } from "./google-sheet";
 import { fetchGraphql } from "./graphql";
 import { fetchJsonApi } from "./json-api";
 import { fetchNotionDatabase } from "./notion-database";
+import { fetchPageScript } from "./page-script";
 import { fetchPdf } from "./pdf";
 import { fetchTabletopEventsLibrary } from "./tabletop-events";
 import { fetchWebPage } from "./web-page";
@@ -81,6 +82,8 @@ async function fetchFromSource(
       return fetchJsonApi(sourceConfig as SourceConfigByKind["json_api"], context);
     case "notion_database":
       return fetchNotionDatabase(sourceConfig as SourceConfigByKind["notion_database"], context);
+    case "page_script":
+      return fetchPageScript(sourceConfig as SourceConfigByKind["page_script"], context);
     case "pdf":
       return fetchPdf(sourceConfig as SourceConfigByKind["pdf"], context);
     case "web_page":

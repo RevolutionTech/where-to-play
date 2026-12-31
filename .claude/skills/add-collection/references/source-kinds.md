@@ -9,6 +9,7 @@ How to recognize each source kind, and how to find the values of its `sourceConf
 | `tabletop_events` | A library on `tabletop.events`; requests to `tabletop.events/api/library/...` | Yes, for most games |
 | `airtable_shared_page` | `airtable.com/app.../shr...` | No |
 | `framer_page` | A Framer page: `curl` shows a `<script type="framer/handover">`, and the HTML alone cannot select the right games | No |
+| `page_script` | The HTML from `curl` has only part of the list, and a script of the page has all of it in `JSON.parse('...')` | Only with `bggIdPath` |
 | `google_sheet` | `docs.google.com/spreadsheets/d/<id>` | No |
 | `csv` | A CSV file; a Google Sheet link with `/d/e/2PACX-...` and `output=csv`, often seen in network requests | Only with `bggIdColumn` |
 | `json_api` | Any page that loads the list in one JSON response, or in pages that a page number selects | Only with `bggIdPath` |
@@ -73,6 +74,22 @@ See `docs/decisions/0020-framer-page-source.md`.
 - `where` is optional. A record must meet every condition. `endsWith` compares the end of the text exactly.
 - Do not use a slug as the name. `nameField` must hold the title that the location shows.
 - Compare the count for each value of the condition with the page. The counts of all locations must add up to the number of games on the page.
+
+## page_script
+
+```json
+{ "url": "https://boardgames.mbgcafe.com.au/", "namePath": "name" }
+```
+
+See `docs/decisions/0021-page-script-source.md`.
+
+- Try `web_page` and `json_api` first. Use `page_script` when the HTML has only the first games, and the browser shows more games without a request for data. A Next.js or webpack site often does this.
+- To recognize it, choose a game that the HTML from `curl` does not have. Then search for its name in the scripts that the page loads (the browser's network requests, or each `<script src>`). The list fits when the script has it as `JSON.parse('[...]')`.
+- `url` is the page, not the script. The name of the script changes at each site build.
+- The source fails when the scripts have more than one list with text at `namePath`. Choose a `namePath` that only the list of games has. If there is no such path, the source does not fit.
+- A list that is written as plain JavaScript objects (`[{name:"Azul"}]`) does not fit.
+- `namePath`, `bggIdPath`, and `where` work as for `json_api`.
+- Compare the count of the games with the count that the page shows.
 
 ## google_sheet
 
