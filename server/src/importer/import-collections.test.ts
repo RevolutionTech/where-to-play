@@ -1202,6 +1202,111 @@ describe("importing a JSON API", () => {
     });
     expect(await gamesIn("library")).toEqual(["Azul"]);
   });
+
+  it("keeps the items that have a matching element in the array of a some condition", async () => {
+    await addCollection("library", "json_api", {
+      url: "https://library.example/api/games",
+      namePath: "title",
+      where: [{ path: "shelves", some: { path: "shelf.branch", equals: "North" } }],
+    });
+    await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    await addGame("Root", 237182);
+    await addGame("Wingspan", 266192);
+    const web = fakeWeb(
+      jsonApi("https://library.example/api/games", [
+        { title: "Azul", shelves: [{ shelf: { branch: "North" } }] },
+        { title: "Catan", shelves: [{ shelf: { branch: "South" } }] },
+        {
+          title: "Root",
+          shelves: [{ shelf: { branch: "South" } }, { shelf: { branch: "North" } }],
+        },
+        { title: "Wingspan", shelves: false },
+      ]),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
+    expect(await gamesIn("library")).toEqual(["Azul", "Root"]);
+  });
+
+  it("requests no page after the last page that the total pages header gives", async () => {
+    await addCollection("library", "json_api", {
+      url: "https://library.example/api/games",
+      namePath: "title",
+      pagination: { param: "page", start: 1, totalPagesHeader: "X-Total-Pages" },
+    });
+    await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    await addGame("Root", 237182);
+    const pages: Record<string, unknown[]> = {
+      "1": [{ title: "Azul" }],
+      "2": [{ title: "Catan" }],
+      "3": [{ title: "Root" }],
+    };
+    const web = fakeWeb(
+      (url) => {
+        if (url.pathname !== "/api/games") return undefined;
+        const page = pages[url.searchParams.get("page") ?? ""];
+        return page
+          ? Response.json(page, { headers: { "X-Total-Pages": "3" } })
+          : new Response("Invalid page number", { status: 400 });
+      },
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 3 });
+    expect(await gamesIn("library")).toEqual(["Azul", "Catan", "Root"]);
+  });
+
+  it("fails, and keeps the collection's games, when the total pages header is missing", async () => {
+    const collection = await addCollection("library", "json_api", {
+      url: "https://library.example/api/games",
+      namePath: "title",
+      pagination: { param: "page", start: 1, totalPagesHeader: "X-Total-Pages" },
+    });
+    const azul = await addGame("Azul", 230802);
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
+    const web = fakeWeb((url) => {
+      if (url.pathname !== "/api/games") return undefined;
+      return Response.json(url.searchParams.get("page") === "1" ? [{ title: "Azul" }] : []);
+    });
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringContaining("X-Total-Pages"),
+    });
+    expect(await gamesIn("library")).toEqual(["Azul"]);
+  });
+
+  it("removes the HTML encoding from names that are HTML text", async () => {
+    await addCollection("library", "json_api", {
+      url: "https://library.example/api/games",
+      namePath: "title.rendered",
+      nameFormat: "html",
+    });
+    await addGame("Dungeons & Dragons – Starter Set", 231367);
+    const web = fakeWeb(
+      jsonApi("https://library.example/api/games", [
+        { title: { rendered: "Dungeons &#038; Dragons &#8211; Starter Set" } },
+      ]),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 1 });
+    expect(await gamesIn("library")).toEqual(["Dungeons & Dragons – Starter Set"]);
+  });
 });
 
 describe("importing a GraphQL API", () => {
