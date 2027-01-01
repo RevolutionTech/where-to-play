@@ -68,6 +68,10 @@ Each collection also has a BGG tag on each of its games. BGG refuses logins from
 
 The same workflow runs `server/scripts/bgg-sync.ts` each night. It copies one BGG user's collection and plays into the `bgg` schema, adds the games that the database lacks, and refreshes the details of the user's games. Each job writes a row to `bgg.sync_runs`. See [0012](decisions/0012-bgg-user-sync.md).
 
+## Merged Games
+
+BGG sometimes merges one game into another. The importer and the `things` job find the current game of an old ID, and store only the current ID. See [0028](decisions/0028-merged-bgg-games.md).
+
 ## Shared `bgg` Schema
 
 This repo owns the `bgg` schema and the sync that writes it. It holds BGG games, their names, and tables for BGG collections, plays, and tags. Another app, bg-shortlist, reads it. Row level security gives the `bg_shortlist_organizer` role read access and no write access. The `authenticated` role, which each signed-in user gets, has no access. See [0022](decisions/0022-bg-shortlist-organizer-role.md).

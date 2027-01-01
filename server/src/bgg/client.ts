@@ -3,6 +3,10 @@ import { XMLParser } from "fast-xml-parser";
 import { ensureOk, type Fetch, HttpError, redactUrl, type Sleep, sleep } from "../http";
 
 const BGG_URL = "https://boardgamegeek.com";
+// The host of the JSON API that the BGG website uses. BGG does not document it.
+const GEEKDO_URL = "https://api.geekdo.com";
+// A failed lookup only postpones a merge, so it is not worth a long wait.
+const MAX_LOOKUP_RETRIES = 2;
 
 /** The BGG thing API returns at most this many items for each request. */
 export const THINGS_PER_REQUEST = 20;
@@ -105,6 +109,8 @@ export type BggClientOptions = {
   apiToken: string;
   /** Defaults to the real BGG. E2E tests point it at a fake BGG. */
   baseUrl?: string;
+  /** Defaults to the real host. Only merged-game lookups go here. */
+  geekdoUrl?: string;
   /** Only tag changes and private collection info need a logged-in session. */
   credentials?: { username: string; password: string };
   fetch?: Fetch;
@@ -179,6 +185,7 @@ export class BggClient {
       maxBackoffMs: 60_000,
       ...options,
       baseUrl: options.baseUrl ?? BGG_URL,
+      geekdoUrl: options.geekdoUrl ?? GEEKDO_URL,
     };
     this.requestGapMs = this.options.minRequestGapMs;
   }
@@ -343,6 +350,32 @@ export class BggClient {
     return things;
   }
 
+  /**
+   * Returns the game that BGG merged this one into, or null when there is none. The thing API
+   * leaves a merged ID out of its answer, but this API redirects it to the current item. It throws
+   * when BGG gives no answer, which is not the same as no merge.
+   */
+  async findCurrentBggId(oldBggId: number): Promise<number | null> {
+    const url = withParams(`${this.options.geekdoUrl}/api/geekitems`, {
+      objecttype: "thing",
+      objectid: String(oldBggId),
+    });
+    let response: Response;
+    try {
+      response = await this.request(url, {}, { anonymous: true, maxRetries: MAX_LOOKUP_RETRIES });
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return null;
+      throw error;
+    }
+    const { item } = (await response.json()) as {
+      item?: { objectid?: number | string; subtype?: string };
+    };
+    const bggId = Number(item?.objectid);
+    if (!Number.isInteger(bggId) || bggId < 1) throw new Error("BGG sent no item.");
+    const isGame = item?.subtype === "boardgame" || item?.subtype === "boardgameexpansion";
+    return isGame && bggId !== oldBggId ? bggId : null;
+  }
+
   async addTag(bggId: number, tag: string) {
     await this.login();
     await this.request(`${this.options.baseUrl}/api/tag`, {
@@ -412,23 +445,30 @@ export class BggClient {
     console.log(`  The gap between requests is now ${widenedGapMs / 1000} s.`);
   }
 
-  private async request(url: string, init: RequestInit = {}): Promise<Response> {
+  private async request(
+    url: string,
+    init: RequestInit = {},
+    // An anonymous request sends no token and no cookie, for hosts other than BGG's.
+    { anonymous = false, maxRetries = this.options.maxRetries } = {},
+  ): Promise<Response> {
     let backoffMs = Math.min(2000, this.options.maxBackoffMs);
     for (let retry = 0; ; retry++) {
       await this.waitForRequestGap();
 
       const response = await this.options.fetch(url, {
         ...init,
-        headers: {
-          Authorization: `Bearer ${this.options.apiToken}`,
-          ...(this.sessionCookie ? { Cookie: this.sessionCookie } : {}),
-          ...init.headers,
-        },
+        headers: anonymous
+          ? init.headers
+          : {
+              Authorization: `Bearer ${this.options.apiToken}`,
+              ...(this.sessionCookie ? { Cookie: this.sessionCookie } : {}),
+              ...init.headers,
+            },
       });
       if (!RETRYABLE_STATUSES.has(response.status)) return ensureOk(response);
 
       await response.body?.cancel();
-      if (retry >= this.options.maxRetries) {
+      if (retry >= Math.min(maxRetries, this.options.maxRetries)) {
         const message = `BGG still answered ${response.status} after ${retry} retries: ${redactUrl(url)}`;
         throw response.status === 202 ? new BggNotReadyError(message) : new Error(message);
       }

@@ -68,6 +68,8 @@ function formatSummary(reports: CollectionReport[], dryRun: boolean) {
     const details = [
       report.reason && `- ${report.reason}`,
       report.unmatchedNames.length > 0 && `- Unmatched names: ${report.unmatchedNames.join(", ")}`,
+      report.keptAfterFailedLookupCount > 0 &&
+        `- Kept ${report.keptAfterFailedLookupCount} games that the source does not have, because a BGG lookup failed.`,
       report.unknownBggIds.length > 0 && `- Unknown BGG IDs: ${report.unknownBggIds.join(", ")}`,
       formatTagFailure(report.tags),
     ].filter(Boolean);

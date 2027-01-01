@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fakeWeb, type Route } from "../test/fake-web";
+import { fakeWeb, geekItems, noSleep, type Route } from "../test/fake-web";
 import { BggClient } from "./client";
 
 function thingsAnswer(): Route {
@@ -44,5 +44,73 @@ describe("the request gap", () => {
     const sleeps = await sleepsDuringRequests({ count: 1, status: 503 });
 
     for (const gapSleep of sleeps.slice(1)) expect(gapSleep).toBeLessThanOrEqual(1000);
+  });
+});
+
+describe("finding the current game of a merged ID", () => {
+  function lookUp(route: Route, oldBggId: number) {
+    const web = fakeWeb(route);
+    const client = new BggClient({
+      apiToken: "secret-token",
+      fetch: web.fetch,
+      sleep: noSleep,
+      minRequestGapMs: 0,
+    });
+    return { web, result: client.findCurrentBggId(oldBggId) };
+  }
+
+  it("gives the ID of the game that BGG merged it into", async () => {
+    const { result } = lookUp(geekItems({ 305985: { objectid: 63975 } }), 305985);
+
+    expect(await result).toBe(63975);
+  });
+
+  it("reads an ID that BGG sends as a string, and accepts an expansion", async () => {
+    const { result } = lookUp(
+      () => Response.json({ item: { objectid: "325", subtype: "boardgameexpansion" } }),
+      999,
+    );
+
+    expect(await result).toBe(325);
+  });
+
+  it("gives nothing for an ID that was not merged", async () => {
+    const { result } = lookUp(geekItems({ 13: { objectid: 13 } }), 13);
+
+    expect(await result).toBeNull();
+  });
+
+  it("gives nothing for an item that is not a board game", async () => {
+    const { result } = lookUp(geekItems({ 5: { objectid: 6, subtype: "rpgitem" } }), 5);
+
+    expect(await result).toBeNull();
+  });
+
+  it("gives nothing for an ID that does not exist", async () => {
+    const { result } = lookUp(geekItems(), 1044994);
+
+    expect(await result).toBeNull();
+  });
+
+  it("fails when the answer holds no item", async () => {
+    const { result } = lookUp(() => Response.json({}), 13);
+
+    await expect(result).rejects.toThrow("no item");
+  });
+
+  it("sends the API token to no one but BGG", async () => {
+    const { web, result } = lookUp(geekItems(), 13);
+    await result;
+
+    expect(web.requests.map((request) => request.url.hostname)).toEqual(["api.geekdo.com"]);
+    expect(web.requests[0]?.headers.has("Authorization")).toBe(false);
+    expect(web.requests[0]?.headers.has("Cookie")).toBe(false);
+  });
+
+  it("fails after a few tries when the host stays busy", async () => {
+    const { web, result } = lookUp(() => new Response("busy", { status: 503 }), 13);
+
+    await expect(result).rejects.toThrow("503");
+    expect(web.requests).toHaveLength(3);
   });
 });

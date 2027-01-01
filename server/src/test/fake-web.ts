@@ -21,3 +21,19 @@ export function fakeWeb(...routes: Route[]) {
 }
 
 export const noSleep = async () => {};
+
+/**
+ * Answers like the geekitems API of BGG, for the given IDs. A merged ID gives the current item.
+ * It answers 404 for each other ID, as for an ID that does not exist.
+ */
+export function geekItems(
+  itemsById: Record<number, { objectid: number; subtype?: string }> = {},
+): Route {
+  return (url) => {
+    if (url.hostname !== "api.geekdo.com" || url.pathname !== "/api/geekitems") return undefined;
+    const item = itemsById[Number(url.searchParams.get("objectid"))];
+    return item
+      ? Response.json({ item: { subtype: "boardgame", ...item } })
+      : new Response("Not Found", { status: 404 });
+  };
+}

@@ -12,7 +12,7 @@ import {
   unmatchedNames,
 } from "../db/schema";
 import { testDatabaseUrl } from "../test/database";
-import { fakeWeb, noSleep, type Route } from "../test/fake-web";
+import { fakeWeb, geekItems, noSleep, type Route } from "../test/fake-web";
 import { buildPdf, type PdfText } from "../test/pdf";
 import { syncBggTags } from "./bgg-tags";
 import { importCollections } from "./import-collections";
@@ -79,7 +79,10 @@ function bggRemoveTag(bggId: number, tag: string, pinId: number): Route {
 
 function tagRequests(web: ReturnType<typeof fakeWeb>) {
   return web.requests
-    .filter((request) => request.url.pathname.startsWith("/api/"))
+    .filter(
+      (request) =>
+        request.url.hostname === "boardgamegeek.com" && request.url.pathname.startsWith("/api/"),
+    )
     .map((request) =>
       request.method === "POST"
         ? `add ${JSON.parse(request.body).objectid}`
@@ -641,6 +644,7 @@ describe("importing a Tabletop.Events library", () => {
         { bggId: 13, name: "Catan" },
         { bggId: 225260, name: "Century: Spice Road – Playmat", isAccessory: true },
       ),
+      geekItems(),
       bggLogin,
       bggAddTag,
     );
@@ -650,6 +654,212 @@ describe("importing a Tabletop.Events library", () => {
     expect(report).toMatchObject({ outcome: "imported", unknownBggIds: [1044994] });
     expect(await gamesIn("kublacon")).toEqual(["Catan"]);
     expect(await db.select({ bggId: games.bggId }).from(games)).toEqual([{ bggId: 13 }]);
+  });
+});
+
+describe("importing a game that BGG merged into another one", () => {
+  const OLD_ID = 155695;
+  const CURRENT_ID = 28086;
+
+  function tabletopLibrary(...bggIds: number[]): Route {
+    return (url) =>
+      url.hostname === "tabletop.events"
+        ? Response.json({
+            result: {
+              items: bggIds.map((bggId) => ({ name: `Game ${bggId}`, bgg_id: bggId })),
+              paging: { next_page_number: 2, total_pages: 1 },
+            },
+          })
+        : undefined;
+  }
+
+  function addLibrary() {
+    return addCollection("kublacon", "tabletop_events", {
+      username: "kublacon-library",
+      libraryId: "LIB-1",
+    });
+  }
+
+  const currentGame = bggThings({ bggId: CURRENT_ID, name: "Current Game" });
+  const merge = geekItems({ [OLD_ID]: { objectid: CURRENT_ID } });
+
+  const lookupRefused: Route = (url) =>
+    url.hostname === "api.geekdo.com" ? new Response("no", { status: 403 }) : undefined;
+
+  const pendingRemovals = () => db.select({ bggId: bggTagRemovals.bggId }).from(bggTagRemovals);
+
+  /** A library that had Catan and the current game, and now lists only the old ID. */
+  async function importLibraryWithBothGames() {
+    await addLibrary();
+    await addGame("Catan", 13);
+    const web = fakeWeb(tabletopLibrary(13, OLD_ID), currentGame, merge, bggLogin, bggAddTag);
+    await importWith(web);
+  }
+
+  it("adds the current game to the collection", async () => {
+    await addLibrary();
+    const web = fakeWeb(tabletopLibrary(OLD_ID), currentGame, merge, bggLogin, bggAddTag);
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "imported",
+      addedGameCount: 1,
+      newGameCount: 1,
+      unknownBggIds: [],
+    });
+    expect(await gamesIn("kublacon")).toEqual(["Current Game"]);
+    expect(tagRequests(web)).toEqual([`add ${CURRENT_ID}`]);
+  });
+
+  it("keeps the current game with no change when the next import sends the old ID", async () => {
+    await importLibraryWithBothGames();
+    const web = fakeWeb(tabletopLibrary(13, OLD_ID), bggThings(), merge);
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "imported",
+      addedGameCount: 0,
+      removedGameCount: 0,
+      newGameCount: 0,
+      unknownBggIds: [],
+    });
+    expect(await gamesIn("kublacon")).toEqual(["Catan", "Current Game"]);
+  });
+
+  it("refreshes the current game from the source's stats for the old ID", async () => {
+    await addCollection("organizer", "bgg_collection", { username: "organizer" });
+    await addGame("Current Game", CURRENT_ID);
+    const web = fakeWeb(
+      bggCollection("organizer", [{ bggId: OLD_ID, name: "Old Game", minPlayers: 3 }]),
+      bggThings(),
+      merge,
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ refreshedGameCount: 1, newGameCount: 0 });
+    expect(await db.select({ minPlayers: games.minPlayers }).from(games)).toEqual([
+      { minPlayers: 3 },
+    ]);
+  });
+
+  it("adds the game once when the source has the old ID and the current ID", async () => {
+    await addLibrary();
+    const web = fakeWeb(
+      tabletopLibrary(OLD_ID, CURRENT_ID),
+      currentGame,
+      merge,
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "imported",
+      sourceGameCount: 2,
+      addedGameCount: 1,
+      newGameCount: 1,
+      unknownBggIds: [],
+    });
+    expect(await gamesIn("kublacon")).toEqual(["Current Game"]);
+  });
+
+  it("removes no game, and adds new ones, when a lookup fails", async () => {
+    await importLibraryWithBothGames();
+    await addGame("Azul", 230802);
+    const web = fakeWeb(
+      tabletopLibrary(230802, OLD_ID),
+      bggThings(),
+      lookupRefused,
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "imported",
+      addedGameCount: 1,
+      removedGameCount: 0,
+      keptAfterFailedLookupCount: 2,
+      unknownBggIds: [OLD_ID],
+    });
+    expect(await gamesIn("kublacon")).toEqual(["Azul", "Catan", "Current Game"]);
+    expect(await pendingRemovals()).toEqual([]);
+  });
+
+  it("removes the games that left on the next import with a working lookup", async () => {
+    await importLibraryWithBothGames();
+    await addGame("Azul", 230802);
+    const source = tabletopLibrary(230802, OLD_ID);
+    await importWith(fakeWeb(source, bggThings(), lookupRefused, bggLogin, bggAddTag));
+
+    const [report] = await importWith(fakeWeb(source, bggThings(), merge), { skipTags: true });
+
+    expect(report).toMatchObject({ removedGameCount: 1, keptAfterFailedLookupCount: 0 });
+    expect(await gamesIn("kublacon")).toEqual(["Azul", "Current Game"]);
+    expect(await pendingRemovals()).toEqual([{ bggId: 13 }]);
+  });
+
+  it("removes no game when the request for the current game fails", async () => {
+    await addLibrary();
+    await addGame("Catan", 13);
+    await addGame("Azul", 230802);
+    await importWith(fakeWeb(tabletopLibrary(13, 230802), bggLogin, bggAddTag));
+    const web = fakeWeb(
+      tabletopLibrary(13, OLD_ID),
+      (url) =>
+        url.pathname === "/xmlapi2/thing" && url.searchParams.get("id") === String(CURRENT_ID)
+          ? new Response("no", { status: 403 })
+          : undefined,
+      bggThings(),
+      merge,
+    );
+
+    const [report] = await importWith(web, { skipTags: true });
+
+    expect(report).toMatchObject({
+      outcome: "imported",
+      removedGameCount: 0,
+      keptAfterFailedLookupCount: 1,
+      unknownBggIds: [OLD_ID],
+    });
+  });
+
+  it("still removes games when an unknown ID is another kind of item", async () => {
+    await addLibrary();
+    await addGame("Catan", 13);
+    await addGame("Azul", 230802);
+    await importWith(fakeWeb(tabletopLibrary(13, 230802), bggLogin, bggAddTag));
+    const web = fakeWeb(
+      tabletopLibrary(13, 5),
+      bggThings(),
+      geekItems({ 5: { objectid: 5, subtype: "rpgitem" } }),
+    );
+
+    const [report] = await importWith(web, { skipTags: true });
+
+    expect(report).toMatchObject({
+      removedGameCount: 1,
+      keptAfterFailedLookupCount: 0,
+      unknownBggIds: [5],
+    });
+    expect(await gamesIn("kublacon")).toEqual(["Catan"]);
+  });
+
+  it("writes nothing in a dry run", async () => {
+    await addLibrary();
+    const web = fakeWeb(tabletopLibrary(OLD_ID), currentGame, merge);
+
+    const [report] = await importWith(web, { dryRun: true });
+
+    expect(report).toMatchObject({ addedGameCount: 1, newGameCount: 1, unknownBggIds: [] });
+    expect(await db.select().from(games)).toEqual([]);
   });
 });
 
