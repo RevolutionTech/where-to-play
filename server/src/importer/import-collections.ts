@@ -20,6 +20,7 @@ import {
   unmatchedNames,
 } from "../db/schema";
 import { countPendingTagChanges, syncCollectionTags, type TagSyncResult } from "./bgg-tags";
+import { findMergedGames } from "./merged-games";
 import { fetchSourceGames, type SourceContext } from "./sources";
 
 export type ImportOptions = {
@@ -45,6 +46,11 @@ export type CollectionReport = {
   /** Games already in the database whose details the source's BGG stats updated. */
   refreshedGameCount: number;
   unmatchedNames: string[];
+  /**
+   * Games that the source does not have, but that stay in the collection because a BGG lookup
+   * failed. One of them can be the current game of an old ID in the source.
+   */
+  keptAfterFailedLookupCount: number;
   /** BGG IDs that a source gives, but that BGG knows as neither a game nor an accessory. */
   unknownBggIds: number[];
   tags: TagSyncResult;
@@ -104,7 +110,6 @@ async function importCollection(
   const sourceGames = await fetchSourceGames(collection, context);
   report.sourceGameCount = sourceGames.length;
   const sourceNames = sourceGames.filter((game) => game.bggId === null).map((game) => game.name);
-  const sourceBggIds = sourceGames.flatMap((game) => (game.bggId === null ? [] : [game.bggId]));
 
   const namesToSearch = (await lookUpNames(db, sourceNames))
     .filter((match) => match.bggId === null && !match.ignored)
@@ -115,10 +120,15 @@ async function importCollection(
     if (bggId !== null) bggIdBySearchedName.set(name, bggId);
   }
 
-  const wantedBggIds = [...new Set([...sourceBggIds, ...bggIdBySearchedName.values()])];
-  const knownBggIds = await storedBggIds(db, wantedBggIds);
+  const givenBggIds = [
+    ...new Set([
+      ...sourceGames.flatMap((game) => (game.bggId === null ? [] : [game.bggId])),
+      ...bggIdBySearchedName.values(),
+    ]),
+  ];
+  const knownBggIds = await storedBggIds(db, givenBggIds);
   const fetchedThings = await context.bgg.fetchThings(
-    wantedBggIds.filter((bggId) => !knownBggIds.has(bggId)),
+    givenBggIds.filter((bggId) => !knownBggIds.has(bggId)),
   );
   // Accessories are not games, so collections leave them out.
   const newThings = fetchedThings.filter((thing) => !thing.isAccessory);
@@ -126,20 +136,38 @@ async function importCollection(
     fetchedThings.filter((thing) => thing.isAccessory).map((thing) => thing.bggId),
   );
 
+  // A source can keep the ID of a game that BGG merged into another one.
+  const fetchedBggIds = new Set(fetchedThings.map((thing) => thing.bggId));
+  const merged = await findMergedGames(
+    context.bgg,
+    givenBggIds.filter((bggId) => !knownBggIds.has(bggId) && !fetchedBggIds.has(bggId)),
+    (bggIds) => storedBggIds(db, bggIds),
+  );
+  const currentIdByOldId = new Map(merged.merges.map((merge) => [merge.oldBggId, merge.bggId]));
+  const currentId = (bggId: number) => currentIdByOldId.get(bggId) ?? bggId;
+  const wantedBggIds = [...new Set(givenBggIds.map(currentId))];
+  const sourceBggIds = [
+    ...new Set(sourceGames.flatMap(({ bggId }) => (bggId === null ? [] : [currentId(bggId)]))),
+  ];
+  const savedThings = [...newThings, ...merged.newThings];
+  const savedBggIds = new Set(savedThings.map((thing) => thing.bggId));
+
   // Phase 2: write everything for this collection in one short transaction.
   try {
     await db.transaction(async (db) => {
-      report.newGameCount = await saveThings(db, newThings);
+      report.newGameCount = await saveThings(db, savedThings);
       report.refreshedGameCount = await refreshStats(
         db,
         sourceGames.flatMap(({ bggId, bggStats }) =>
-          bggId !== null && bggStats && knownBggIds.has(bggId) ? [{ bggId, ...bggStats }] : [],
+          bggId !== null && bggStats && !savedBggIds.has(currentId(bggId))
+            ? [{ bggId: currentId(bggId), ...bggStats }]
+            : [],
         ),
       );
 
       const storedIds = await storedBggIds(db, wantedBggIds);
       const searchedNames = [...bggIdBySearchedName].flatMap(([name, bggId]) =>
-        storedIds.has(bggId) ? [{ bggId, name }] : [],
+        storedIds.has(currentId(bggId)) ? [{ bggId: currentId(bggId), name }] : [],
       );
       // The next run then finds the name in the database, with no BGG search.
       if (searchedNames.length > 0) {
@@ -176,9 +204,12 @@ async function importCollection(
       checkSourceIsTrusted(collectionBggIdsToKeep.size, currentBggIds.size, options.force ?? false);
 
       const addedBggIds = [...collectionBggIdsToKeep].filter((bggId) => !currentBggIds.has(bggId));
-      const removedBggIds = [...currentBggIds].filter(
+      const missingBggIds = [...currentBggIds].filter(
         (bggId) => !collectionBggIdsToKeep.has(bggId),
       );
+      // An old ID that BGG did not answer for can stand for any of the missing games.
+      const removedBggIds = merged.lookupFailed ? [] : missingBggIds;
+      report.keptAfterFailedLookupCount = missingBggIds.length - removedBggIds.length;
       report.addedGameCount = addedBggIds.length;
       report.removedGameCount = removedBggIds.length;
       if (addedBggIds.length > 0) {
@@ -251,6 +282,7 @@ function emptyReport(slug: string): CollectionReport {
     newGameCount: 0,
     refreshedGameCount: 0,
     unmatchedNames: [],
+    keptAfterFailedLookupCount: 0,
     unknownBggIds: [],
     tags: { addedTagCount: 0, removedTagCount: 0, failedTagCount: 0, pendingTagCount: 0 },
   };

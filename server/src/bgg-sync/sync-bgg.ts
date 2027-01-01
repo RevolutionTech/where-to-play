@@ -5,6 +5,8 @@ import { chunk } from "../chunk";
 import type { Database } from "../db/client";
 import { collectionItems, games, plays, users } from "../db/schema";
 import { saveThings, storedBggIds } from "../importer/import-collections";
+import { findMergedGames } from "../importer/merged-games";
+import { mergeStoredGame } from "./merge-stored-game";
 import { runSyncJob, type SyncJobName, type SyncJobOutcome, type SyncJobReport } from "./run-job";
 import { syncUserTags } from "./sync-user-tags";
 
@@ -190,7 +192,8 @@ async function syncPlays({ db, bgg, username }: BggSyncOptions) {
 
 /**
  * Refreshes game details for all games in `bgg.games`: games with no details first, then the
- * oldest. A nightly limit spreads the work over many runs.
+ * oldest. A nightly limit spreads the work over many runs. A game that BGG merged into another
+ * one moves to that game.
  */
 async function syncThings({ db, bgg, thingsLimit }: BggSyncOptions) {
   const rows = await db
@@ -200,17 +203,41 @@ async function syncThings({ db, bgg, thingsLimit }: BggSyncOptions) {
     .limit(thingsLimit ?? DEFAULT_THINGS_LIMIT);
 
   let savedCount = 0;
-  const skippedBggIds: number[] = [];
+  const accessoryBggIds: number[] = [];
+  const omittedBggIds: number[] = [];
   for (const batch of chunk(
     rows.map((row) => row.bggId),
     THINGS_PER_REQUEST,
   )) {
-    const savedIds = await fetchAndSaveGames(db, bgg, batch);
+    const { savedIds, accessoryIds } = await fetchAndSaveGames(db, bgg, batch);
     savedCount += savedIds.length;
-    skippedBggIds.push(...batch.filter((bggId) => !savedIds.includes(bggId)));
+    accessoryBggIds.push(...accessoryIds);
+    omittedBggIds.push(
+      ...batch.filter((bggId) => !savedIds.includes(bggId) && !accessoryIds.includes(bggId)),
+    );
   }
+
+  const { merges, newThings } = await findMergedGames(bgg, omittedBggIds, (bggIds) =>
+    storedBggIds(db, bggIds),
+  );
+  for (const merge of merges) {
+    await db.transaction((tx) =>
+      mergeStoredGame(
+        tx,
+        merge,
+        newThings.find((thing) => thing.bggId === merge.bggId),
+      ),
+    );
+    console.log(`  Merged BGG ID ${merge.oldBggId} -> ${merge.bggId}.`);
+  }
+
+  const mergedIds = new Set(merges.map((merge) => merge.oldBggId));
+  const skippedBggIds = [
+    ...accessoryBggIds,
+    ...omittedBggIds.filter((bggId) => !mergedIds.has(bggId)),
+  ];
   logSkipped("games", skippedBggIds);
-  return { counts: { games: savedCount }, skippedBggIds };
+  return { counts: { games: savedCount, mergedGames: merges.length }, skippedBggIds };
 }
 
 /**
@@ -227,11 +254,15 @@ async function addMissingGames(db: Database, bgg: BggClient, bggIds: number[]) {
   return storedBggIds(db, wantedIds);
 }
 
-/** Returns the BGG IDs of the games that it saved. */
+/** Returns the BGG IDs of the games that it saved, and of the accessories that it left out. */
 async function fetchAndSaveGames(db: Database, bgg: BggClient, bggIds: number[]) {
-  const things = (await bgg.fetchThings(bggIds)).filter((thing: BggThing) => !thing.isAccessory);
-  await db.transaction((tx) => saveThings(tx, things));
-  return things.map((thing) => thing.bggId);
+  const things = await bgg.fetchThings(bggIds);
+  const gameThings = things.filter((thing: BggThing) => !thing.isAccessory);
+  await db.transaction((tx) => saveThings(tx, gameThings));
+  return {
+    savedIds: gameThings.map((thing) => thing.bggId),
+    accessoryIds: things.filter((thing) => thing.isAccessory).map((thing) => thing.bggId),
+  };
 }
 
 function unique(values: number[]) {
@@ -240,6 +271,6 @@ function unique(values: number[]) {
 
 function logSkipped(label: string, bggIds: number[]) {
   if (bggIds.length > 0) {
-    console.log(`  Skipped ${label} of BGG IDs that are not games: ${bggIds.join(", ")}`);
+    console.log(`  Skipped ${label} of BGG IDs for which BGG gives no game: ${bggIds.join(", ")}`);
   }
 }

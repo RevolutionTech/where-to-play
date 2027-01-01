@@ -4,23 +4,29 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { BggClient } from "../bgg/client";
 import { createDatabase } from "../db/client";
 import {
+  bggAccounts,
+  bggTagRemovals,
   categories,
+  collectionGames,
   collectionItems,
+  collections,
   families,
   gameCategories,
   gameFamilies,
   gameMechanics,
   gameNames,
   games,
+  gameTags,
   mechanics,
   playerCountVotes,
   plays,
   publishers,
   syncRuns,
   users,
+  wantToPlayGames,
 } from "../db/schema";
 import { testDatabaseUrl } from "../test/database";
-import { fakeWeb, noSleep, type Route } from "../test/fake-web";
+import { fakeWeb, geekItems, noSleep, type Route } from "../test/fake-web";
 import { type BggSyncOptions, syncBgg } from "./sync-bgg";
 
 const db = createDatabase(testDatabaseUrl());
@@ -35,7 +41,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db.execute(
-    sql`TRUNCATE ${games}, ${mechanics}, ${families}, ${categories}, ${publishers}, ${users}, ${syncRuns} RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE ${bggAccounts}, ${bggTagRemovals}, ${collections}, ${games}, ${mechanics}, ${families}, ${categories}, ${publishers}, ${users}, ${syncRuns} RESTART IDENTITY CASCADE`,
   );
 });
 
@@ -687,7 +693,7 @@ describe("the things job", () => {
     const web = fakeWeb(bggThings());
     const [report] = await sync(web, { jobs: ["things"], thingsLimit: 2 });
 
-    expect(report?.counts).toEqual({ games: 2 });
+    expect(report?.counts).toEqual({ games: 2, mergedGames: 0 });
     const refreshedIds = new Set(
       (await db.select().from(games))
         .filter(
@@ -783,5 +789,137 @@ describe("sync runs", () => {
     expect(run?.status).toBe("failed");
     expect(run?.error).not.toContain("secret-api-token");
     expect(run?.error).not.toContain("username=");
+  });
+});
+
+describe("the things job, for a game that BGG merged into another one", () => {
+  const OLD_ID = 305985;
+  const USER_ID = "00000000-0000-4000-8000-000000000001";
+
+  async function addGame(bggId: number, name: string) {
+    await db.insert(games).values({ bggId, name });
+    await db.insert(gameNames).values({ bggId, name });
+  }
+
+  async function addCollection(slug: string, bggIds: number[]) {
+    const [collection] = await db
+      .insert(collections)
+      .values({
+        slug,
+        name: slug,
+        kind: "cafe",
+        bggTag: `Collection:-${slug}`,
+        sourceKind: "bgg_collection",
+        sourceConfig: { username: slug },
+      })
+      .returning({ id: collections.id });
+    if (!collection) throw new Error("Could not add the collection.");
+    await db
+      .insert(collectionGames)
+      .values(
+        bggIds.map((bggId) => ({ collectionId: collection.id, bggId, bggTaggedAt: new Date() })),
+      );
+  }
+
+  const collectionRows = () =>
+    db
+      .select({
+        slug: collections.slug,
+        bggId: collectionGames.bggId,
+        tagged: sql<boolean>`${collectionGames.bggTaggedAt} is not null`,
+      })
+      .from(collectionGames)
+      .innerJoin(collections, eq(collections.id, collectionGames.collectionId))
+      .orderBy(asc(collections.slug), asc(collectionGames.bggId));
+
+  const storedGameIds = async () =>
+    (await db.select({ bggId: games.bggId }).from(games).orderBy(asc(games.bggId))).map(
+      (row) => row.bggId,
+    );
+
+  const mergedIntoCatan = geekItems({ [OLD_ID]: { objectid: CATAN } });
+
+  function syncThings(...routes: Route[]) {
+    return sync(fakeWeb(...routes), { jobs: ["things"] });
+  }
+
+  it("moves everything of the old game to the current game, and deletes the old game", async () => {
+    await addGame(OLD_ID, "Old Goats");
+    await addCollection("cafe", [OLD_ID]);
+    await db.insert(users).values({ username: "organizer" });
+    await db
+      .insert(collectionItems)
+      .values({ collectionItemId: 1, username: "organizer", bggId: OLD_ID, own: true });
+    await db.insert(plays).values({ playId: 1, username: "organizer", bggId: OLD_ID });
+    await db.insert(gameTags).values({ username: "organizer", bggId: OLD_ID, tag: "Favorite" });
+    await db
+      .insert(bggAccounts)
+      .values({ userId: USER_ID, username: "player", syncedAt: new Date() });
+    await db.insert(wantToPlayGames).values({ userId: USER_ID, bggId: OLD_ID });
+
+    const [report] = await syncThings(bggThings(), mergedIntoCatan);
+
+    expect(report).toMatchObject({
+      outcome: "succeeded",
+      counts: { games: 0, mergedGames: 1 },
+      skippedBggIds: [],
+    });
+    expect(await storedGameIds()).toEqual([CATAN]);
+    expect(await collectionRows()).toEqual([{ slug: "cafe", bggId: CATAN, tagged: false }]);
+    expect(
+      await db
+        .select({ bggId: gameNames.bggId })
+        .from(gameNames)
+        .where(eq(gameNames.name, "Old Goats")),
+    ).toEqual([{ bggId: CATAN }]);
+    expect(await db.select({ bggId: collectionItems.bggId }).from(collectionItems)).toEqual([
+      { bggId: CATAN },
+    ]);
+    expect(await db.select({ bggId: plays.bggId }).from(plays)).toEqual([{ bggId: CATAN }]);
+    expect(await db.select({ bggId: gameTags.bggId, tag: gameTags.tag }).from(gameTags)).toEqual([
+      { bggId: CATAN, tag: "Favorite" },
+    ]);
+    expect(await db.select({ bggId: wantToPlayGames.bggId }).from(wantToPlayGames)).toEqual([
+      { bggId: CATAN },
+    ]);
+    expect(await db.select().from(bggTagRemovals)).toEqual([]);
+  });
+
+  it("keeps one row, and its tag state, for a collection that has both games", async () => {
+    await addGame(OLD_ID, "Old Goats");
+    await addGame(CATAN, "Catan");
+    await addCollection("cafe", [OLD_ID, CATAN]);
+
+    await syncThings(bggThings(), mergedIntoCatan);
+
+    expect(await collectionRows()).toEqual([{ slug: "cafe", bggId: CATAN, tagged: true }]);
+    expect(await storedGameIds()).toEqual([CATAN]);
+  });
+
+  it("cancels a pending tag removal of the current game when the collection gets it back", async () => {
+    await addGame(OLD_ID, "Old Goats");
+    await addCollection("cafe", [OLD_ID]);
+    await db.insert(bggTagRemovals).values({ bggTag: "Collection:-cafe", bggId: CATAN });
+
+    await syncThings(bggThings(), mergedIntoCatan);
+
+    expect(await db.select().from(bggTagRemovals)).toEqual([]);
+  });
+
+  it("keeps the old game when the lookup fails", async () => {
+    await addGame(OLD_ID, "Old Goats");
+    await addCollection("cafe", [OLD_ID]);
+
+    const [report] = await syncThings(bggThings(), (url) =>
+      url.hostname === "api.geekdo.com" ? new Response("no", { status: 403 }) : undefined,
+    );
+
+    expect(report).toMatchObject({
+      outcome: "succeeded",
+      counts: { mergedGames: 0 },
+      skippedBggIds: [OLD_ID],
+    });
+    expect(await storedGameIds()).toEqual([OLD_ID]);
+    expect(await collectionRows()).toEqual([{ slug: "cafe", bggId: OLD_ID, tagged: true }]);
   });
 });
