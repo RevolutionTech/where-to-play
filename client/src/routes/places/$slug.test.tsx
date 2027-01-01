@@ -49,6 +49,7 @@ function game(bggId: number, name: string) {
     minPlaytimeMinutes: 60,
     maxPlaytimeMinutes: 120,
     bggRating: 7.13,
+    weight: 2.3 as number | null,
   };
 }
 
@@ -101,6 +102,13 @@ const gameRow = () => screen.findByRole("link", { name: /Catan/ });
 
 const select = (label: string, value: string) =>
   fireEvent.change(screen.getByRole("combobox", { name: label }), { target: { value } });
+
+const thumb = (name: string) => screen.getByRole("slider", { name });
+
+function pressKey(thumbName: string, key: string) {
+  act(() => thumb(thumbName).focus());
+  fireEvent.keyDown(thumb(thumbName), { key });
+}
 
 describe("the page of a collection", () => {
   it("shows what we know about the collection", async () => {
@@ -165,6 +173,7 @@ describe("the page of a collection", () => {
     expect(row).toHaveTextContent("3–4 players");
     expect(row).toHaveTextContent("60–120 min");
     expect(row).toHaveTextContent("BGG rating 7.1");
+    expect(row).toHaveTextContent("Weight 2.3");
   });
 
   it("puts each filter in the address and in the request", async () => {
@@ -210,6 +219,136 @@ describe("the page of a collection", () => {
     select("Sort by", "name");
 
     await vi.waitFor(() => expect(router.state.location.searchStr).toBe(""));
+  });
+
+  it("shows no weight for a game with an unknown weight", async () => {
+    stubServer({
+      "/api/places/parlour/games": () =>
+        Response.json(gamePage([{ ...game(13, "Catan"), weight: null }])),
+    });
+
+    renderApp("/places/parlour", fakeAuth(alice).auth);
+
+    expect(await gameRow()).not.toHaveTextContent("Weight");
+  });
+
+  it("offers the sorts in order", async () => {
+    stubServer();
+
+    renderApp("/places/parlour", fakeAuth(alice).auth);
+    await gameRow();
+
+    const options = within(screen.getByRole("combobox", { name: "Sort by" })).getAllByRole(
+      "option",
+    );
+    expect(options.map((option) => option.textContent)).toEqual([
+      "Name",
+      "BGG rating",
+      "BGG rank",
+      "Newest",
+      "Lightest",
+      "Heaviest",
+    ]);
+  });
+
+  it.each(["rank", "newest", "lightest", "heaviest"])(
+    "puts the %s sort in the address and in the request",
+    async (sort) => {
+      const { lastGamesQuery } = stubServer();
+      const router = renderApp("/places/parlour", fakeAuth(alice).auth);
+      await gameRow();
+
+      select("Sort by", sort);
+
+      await vi.waitFor(() => expect(lastGamesQuery()).toEqual({ sort, page: "1" }));
+      expect(router.state.location.search).toEqual({ sort });
+    },
+  );
+
+  it("sorts by name when the address has an unknown sort", async () => {
+    const { lastGamesQuery } = stubServer();
+
+    renderApp("/places/parlour?sort=shortest", fakeAuth(alice).auth);
+    await gameRow();
+
+    expect(screen.getByRole("combobox", { name: "Sort by" })).toHaveValue("name");
+    expect(lastGamesQuery()).toEqual({ page: "1" });
+  });
+
+  it("puts a weight range in the address and in the request", async () => {
+    const { lastGamesQuery } = stubServer();
+    const router = renderApp("/places/parlour?page=2", fakeAuth(alice).auth);
+    await gameRow();
+    expect(screen.getByText("Any", { selector: "span" })).toBeInTheDocument();
+
+    pressKey("Minimum weight", "ArrowRight");
+    pressKey("Minimum weight", "ArrowRight");
+    pressKey("Minimum weight", "ArrowRight");
+    await vi.waitFor(() => expect(router.state.location.search).toEqual({ minWeight: 1.3 }));
+    pressKey("Maximum weight", "ArrowLeft");
+
+    await vi.waitFor(() =>
+      expect(lastGamesQuery()).toEqual({ minWeight: "1.3", maxWeight: "4.9", page: "1" }),
+    );
+    expect(router.state.location.search).toEqual({ minWeight: 1.3, maxWeight: 4.9 });
+    expect(screen.getByText("1.3–4.9")).toBeInTheDocument();
+  });
+
+  it("removes the weight filter when the thumbs go back to the ends", async () => {
+    const { lastGamesQuery } = stubServer();
+    const router = renderApp("/places/parlour?minWeight=2&maxWeight=3.5", fakeAuth(alice).auth);
+    await gameRow();
+
+    pressKey("Minimum weight", "Home");
+    await vi.waitFor(() => expect(router.state.location.search).toEqual({ maxWeight: 3.5 }));
+    pressKey("Maximum weight", "End");
+
+    await vi.waitFor(() => expect(lastGamesQuery()).toEqual({ page: "1" }));
+    expect(router.state.location.searchStr).toBe("");
+  });
+
+  it("shows the weight range of the address, also after Back", async () => {
+    const { lastGamesQuery } = stubServer();
+    const router = renderApp("/places/parlour?minWeight=2&maxWeight=3.5", fakeAuth(alice).auth);
+    await gameRow();
+    expect(screen.getByText("2.0–3.5")).toBeInTheDocument();
+    expect(thumb("Minimum weight")).toHaveAttribute("aria-valuenow", "2");
+    expect(thumb("Maximum weight")).toHaveAttribute("aria-valuenow", "3.5");
+    expect(lastGamesQuery()).toEqual({ minWeight: "2", maxWeight: "3.5", page: "1" });
+    pressKey("Minimum weight", "ArrowRight");
+    await vi.waitFor(() =>
+      expect(lastGamesQuery()).toEqual({ minWeight: "2.1", maxWeight: "3.5", page: "1" }),
+    );
+
+    act(() => router.history.back());
+
+    await vi.waitFor(() => expect(screen.getByText("2.0–3.5")).toBeInTheDocument());
+    expect(thumb("Minimum weight")).toHaveAttribute("aria-valuenow", "2");
+  });
+
+  it.each([
+    "minWeight=0.5&maxWeight=6",
+    "minWeight=heavy",
+    "minWeight=4&maxWeight=2",
+    "minWeight=1&maxWeight=5",
+  ])("has no weight filter for %s in the address", async (query) => {
+    const { lastGamesQuery } = stubServer();
+
+    renderApp(`/places/parlour?${query}`, fakeAuth(alice).auth);
+    await gameRow();
+
+    expect(screen.getByText("Any", { selector: "span" })).toBeInTheDocument();
+    expect(lastGamesQuery()).toEqual({ page: "1" });
+  });
+
+  it("rounds a weight in the address to one decimal", async () => {
+    const { lastGamesQuery } = stubServer();
+
+    renderApp("/places/parlour?minWeight=2.26", fakeAuth(alice).auth);
+    await gameRow();
+
+    expect(screen.getByText("2.3–5.0")).toBeInTheDocument();
+    expect(lastGamesQuery()).toEqual({ minWeight: "2.3", page: "1" });
   });
 
   it("goes to the next page, and back to the first page when a filter changes", async () => {
