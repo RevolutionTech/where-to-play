@@ -11,12 +11,10 @@ import {
 } from "../bgg/client";
 import type { Database } from "../db/client";
 import { collectionGames, collections, families, gameFamilies, games } from "../db/schema";
+import { PUBLIC_CACHE_CONTROL } from "../public-cache-control";
 
 /** One thing request gives the thumbnails for one page. */
 export const PAGE_SIZE = THINGS_PER_REQUEST;
-
-// BGG data changes rarely. A shared cache keeps traffic on BGG low.
-const CACHE_CONTROL = "public, max-age=300, s-maxage=3600";
 
 export type GamesDependencies = {
   db: Database;
@@ -95,7 +93,7 @@ export function createGamesRoutes({ db, bgg }: GamesDependencies) {
       }
       const thingsById = new Map(things.map((thing) => [thing.bggId, thing]));
 
-      c.header("Cache-Control", CACHE_CONTROL);
+      c.header("Cache-Control", PUBLIC_CACHE_CONTROL);
       return c.json(
         {
           total: sorted.length,
@@ -147,7 +145,7 @@ export function createGamesRoutes({ db, bgg }: GamesDependencies) {
       const gameFamilyLabels = thing?.families ?? (await findStoredFamilies(db, bggId));
 
       // A cache must not keep a partial answer, because BGG can give the full one later.
-      if (thing || hasStoredDetails) c.header("Cache-Control", CACHE_CONTROL);
+      if (thing || hasStoredDetails) c.header("Cache-Control", PUBLIC_CACHE_CONTROL);
       return c.json(
         {
           bggId,

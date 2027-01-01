@@ -9,8 +9,9 @@ export function FavoriteButton(props: {
   return (
     <Button
       variant="ghost"
-      size="icon-lg"
-      className="shrink-0 text-muted-foreground aria-pressed:text-amber-500"
+      size="icon-sm"
+      // The negative margin keeps the button from making its row taller than the text.
+      className="-my-1 shrink-0 text-muted-foreground aria-pressed:text-amber-500"
       aria-label={`Add ${props.placeName} to favorites`}
       aria-pressed={props.pressed}
       onClick={props.onClick}

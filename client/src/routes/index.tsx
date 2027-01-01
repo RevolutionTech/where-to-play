@@ -64,6 +64,12 @@ function GameSearchPage() {
         <p className="text-muted-foreground">
           Find a board game, then see the cafes and conventions that have it.
         </p>
+        <Link
+          to="/places"
+          className="text-sm font-medium text-brand-teal underline underline-offset-4"
+        >
+          Browse all places
+        </Link>
       </header>
 
       <div className="flex flex-col gap-4">

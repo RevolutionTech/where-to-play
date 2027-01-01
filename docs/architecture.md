@@ -21,7 +21,7 @@ Browser ──> Supabase Auth (Google)     only to sign in and get an access tok
 Browser ──/api/me/favorites + token──> server ──> PostgreSQL
 ```
 
-The server checks the token and reads the favorites of that user only. No cache keeps these responses. The `/api/games` responses are the same for every user. See [0024](decisions/0024-sign-in-and-favorites.md).
+The server checks the token and reads the favorites of that user only. No cache keeps these responses. The `/api/games` and `/api/places` responses are the same for every user. See [0024](decisions/0024-sign-in-and-favorites.md).
 
 ## Deployment
 
@@ -43,6 +43,10 @@ The search page gets game data from the BGG API at request time, through the ser
 ## Game Page
 
 The game page reads a game from the database when the database has the full details of the game. It calls the BGG API only for other games. See [0023](decisions/0023-game-page-from-database.md).
+
+## Places Page
+
+The places page (`/places`) lists the public collections and the digital platforms from the database. A user adds and removes favorites there.
 
 ## Collection Importer
 

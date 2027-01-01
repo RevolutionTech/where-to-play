@@ -225,23 +225,18 @@ describe("favorites on the game page", () => {
     expect(star("The Game Parlour")).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("deletes all favorites only after the user confirms", async () => {
-    const { changes } = stubServer({
-      favorites: () => Response.json({ collectionSlugs: ["kublacon"], digitalPlatformIds: [] }),
-    });
+  it("links to the places page from the account menu", async () => {
+    stubServer({});
     renderApp("/games/13", fakeAuth(alice).auth);
     await screen.findByRole("list");
 
     fireEvent.keyDown(screen.getByRole("button", { name: "Account" }), { key: "Enter" });
     expect(await screen.findByText(alice.email)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete my favorites" }));
-    const dialog = await screen.findByRole("alertdialog");
-    expect(changes).toEqual([]);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Delete favorites" }));
 
-    await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(changes).toEqual(["DELETE /api/me/favorites"]);
-    expect(star("KublaCon")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("menuitem", { name: "My favorites" })).toHaveAttribute(
+      "href",
+      "/places",
+    );
   });
 
   it("signs the user out from the account menu", async () => {

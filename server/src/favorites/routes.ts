@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { validator } from "hono/validator";
@@ -58,16 +58,6 @@ export function createFavoritesRoutes({ db, verifyAccessToken }: FavoritesDepend
         200,
       );
     })
-    .delete("/", async (c) => {
-      const userId = c.get("userId");
-      await db.transaction(async (tx) => {
-        await tx.delete(favoriteCollections).where(eq(favoriteCollections.userId, userId));
-        await tx
-          .delete(favoriteDigitalPlatforms)
-          .where(eq(favoriteDigitalPlatforms.userId, userId));
-      });
-      return c.body(null, 204);
-    })
     .put("/collections/:slug", async (c) => {
       const collectionId = await findPublicCollectionId(db, c.req.param("slug"));
       // The same answer for a private collection, so that it does not reveal that one exists.
@@ -81,17 +71,20 @@ export function createFavoritesRoutes({ db, verifyAccessToken }: FavoritesDepend
       return c.body(null, 204);
     })
     .delete("/collections/:slug", async (c) => {
-      const collectionId = await findPublicCollectionId(db, c.req.param("slug"));
-      if (collectionId !== undefined) {
-        await db
-          .delete(favoriteCollections)
-          .where(
-            and(
-              eq(favoriteCollections.userId, c.get("userId")),
-              eq(favoriteCollections.collectionId, collectionId),
-            ),
-          );
-      }
+      // This includes a collection that became private. The answer is the same for every slug,
+      // so it does not reveal that a private collection exists.
+      const collectionsWithSlug = db
+        .select({ id: collections.id })
+        .from(collections)
+        .where(eq(collections.slug, c.req.param("slug")));
+      await db
+        .delete(favoriteCollections)
+        .where(
+          and(
+            eq(favoriteCollections.userId, c.get("userId")),
+            inArray(favoriteCollections.collectionId, collectionsWithSlug),
+          ),
+        );
       return c.body(null, 204);
     })
     .put("/digital-platforms/:bggFamilyId", familyIdValidator, async (c) => {

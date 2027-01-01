@@ -119,7 +119,7 @@ export type BggClientOptions = {
 type XmlAttributes = Record<string, string>;
 type XmlItem = Record<string, unknown>;
 
-const DIGITAL_IMPLEMENTATION_PREFIX = "Digital Implementations: ";
+export const DIGITAL_IMPLEMENTATION_PREFIX = "Digital Implementations: ";
 
 const xmlParser = new XMLParser({
   ignoreAttributes: false,
