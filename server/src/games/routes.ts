@@ -10,6 +10,7 @@ import {
   toDigitalImplementations,
 } from "../bgg/client";
 import type { Database } from "../db/client";
+import { type CollectionVisibility, visibleCollections } from "../db/collection-visibility";
 import { collectionGames, collections, families, gameFamilies, games } from "../db/schema";
 import { PUBLIC_CACHE_CONTROL } from "../public-cache-control";
 
@@ -19,6 +20,7 @@ export const PAGE_SIZE = THINGS_PER_REQUEST;
 export type GamesDependencies = {
   db: Database;
   bgg: BggClient;
+  visibility: CollectionVisibility;
 };
 
 // Hono derives the client's query parameter names from these keys, and makes the optional keys
@@ -26,7 +28,7 @@ export type GamesDependencies = {
 type SearchQuery = {
   q: string;
   expansions?: boolean;
-  /** Keep only games that a public collection owns. */
+  /** Keep only games that a visible collection owns. */
   available?: boolean;
   page?: number;
 };
@@ -53,7 +55,7 @@ const bggIdValidator = validator("param", (params, c) => {
   return { bggId };
 });
 
-export function createGamesRoutes({ db, bgg }: GamesDependencies) {
+export function createGamesRoutes({ db, bgg, visibility }: GamesDependencies) {
   return new Hono()
     .get("/", searchQueryValidator, async (c) => {
       const {
@@ -74,9 +76,10 @@ export function createGamesRoutes({ db, bgg }: GamesDependencies) {
       const matches = includeExpansions
         ? searchResults
         : searchResults.filter((result) => !result.isExpansion);
-      const collectionCounts = await countPublicCollections(
+      const collectionCounts = await countCollections(
         db,
         matches.map((match) => match.bggId),
+        visibility,
       );
       const filtered = availableOnly
         ? matches.filter((match) => collectionCounts.has(match.bggId))
@@ -160,7 +163,7 @@ export function createGamesRoutes({ db, bgg }: GamesDependencies) {
           bggRank: details.bggRank,
           imageUrl: details.imageUrl,
           bggUrl: bggGameUrl(bggId),
-          collections: await findPublicCollections(db, bggId),
+          collections: await findCollections(db, bggId, visibility),
           digitalImplementations: toDigitalImplementations(gameFamilyLabels),
         },
         200,
@@ -168,7 +171,7 @@ export function createGamesRoutes({ db, bgg }: GamesDependencies) {
     });
 }
 
-function findPublicCollections(db: Database, bggId: number) {
+function findCollections(db: Database, bggId: number, visibility: CollectionVisibility) {
   return db
     .select({
       slug: collections.slug,
@@ -176,10 +179,11 @@ function findPublicCollections(db: Database, bggId: number) {
       kind: collections.kind,
       websiteUrl: collections.websiteUrl,
       location: collections.location,
+      isPrivate: collections.isPrivate,
     })
     .from(collectionGames)
     .innerJoin(collections, eq(collections.id, collectionGames.collectionId))
-    .where(and(eq(collectionGames.bggId, bggId), eq(collections.isPrivate, false)))
+    .where(and(eq(collectionGames.bggId, bggId), visibleCollections(visibility)))
     .orderBy(asc(collections.name));
 }
 
@@ -191,15 +195,15 @@ function findStoredFamilies(db: Database, bggId: number) {
     .where(eq(gameFamilies.bggId, bggId));
 }
 
-/** Returns the number of public collections that own each game, for games that have any. */
-async function countPublicCollections(db: Database, bggIds: number[]) {
+/** Returns the number of visible collections that own each game, for games that have any. */
+async function countCollections(db: Database, bggIds: number[], visibility: CollectionVisibility) {
   if (bggIds.length === 0) return new Map<number, number>();
   const rows = await db
     .select({ bggId: games.bggId, collectionCount: count() })
     .from(games)
     .innerJoin(collectionGames, eq(collectionGames.bggId, games.bggId))
     .innerJoin(collections, eq(collections.id, collectionGames.collectionId))
-    .where(and(inArray(games.bggId, bggIds), eq(collections.isPrivate, false)))
+    .where(and(inArray(games.bggId, bggIds), visibleCollections(visibility)))
     .groupBy(games.bggId);
   return new Map(rows.map((row) => [row.bggId, row.collectionCount]));
 }

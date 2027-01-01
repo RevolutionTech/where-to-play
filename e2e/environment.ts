@@ -8,6 +8,9 @@ export const fakeBggPort = 3101;
 // giving the browser a session, so no request has to reach Supabase.
 export const supabaseUrl = "http://localhost:3102";
 
+/** The server treats the user with this ID as an admin. */
+export const adminUserId = "00000000-0000-4000-8000-00000000ad01";
+
 /** The server checks tokens with this secret, so a test can sign its own. */
 export const jwtSecret = "e2e-jwt-secret-with-at-least-32-characters";
 

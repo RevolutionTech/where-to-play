@@ -34,6 +34,7 @@ function stubServer(
   const changes: string[] = [];
   stubApi((url, request) => {
     if (url.pathname === "/api/places") return Response.json(places);
+    if (url.pathname === "/api/me") return Response.json({ isAdmin: false });
     const method = request.method ?? "GET";
     if (method === "GET") return Response.json(favorites);
     changes.push(`${method} ${url.pathname}`);

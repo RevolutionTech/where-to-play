@@ -1,5 +1,5 @@
 import type { InferResponseType } from "hono/client";
-import { Coffee, House, type LucideIcon, Monitor, Ticket } from "lucide-react";
+import { Coffee, House, Lock, type LucideIcon, Monitor, Ticket } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { FavoriteButton } from "@/components/favorite-button";
 import { useSession } from "@/components/session";
@@ -186,6 +186,12 @@ function CollectionDetails({ collection }: { collection: Collection }) {
       ) : (
         <span className="font-medium">{collection.name}</span>
       )}
+      {collection.isPrivate ? (
+        <Badge variant="outline">
+          <Lock aria-hidden />
+          Private
+        </Badge>
+      ) : null}
       <CollectionKindBadge kind={collection.kind} />
       {collection.location ? (
         <span className="text-sm text-muted-foreground">{collection.location}</span>

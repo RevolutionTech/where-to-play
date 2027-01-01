@@ -14,6 +14,7 @@ const app = createApp({
   verifyAccessToken: createAccessTokenVerifierFromEnvironment({
     SUPABASE_JWT_SECRET: "test-secret-with-at-least-32-characters",
   }),
+  adminUserIds: new Set(),
 });
 
 afterAll(async () => {
@@ -73,6 +74,7 @@ describe("GET /api/places", () => {
           kind: "convention",
           websiteUrl: null,
           location: null,
+          isPrivate: false,
         },
         {
           slug: "the-game-parlour",
@@ -80,6 +82,7 @@ describe("GET /api/places", () => {
           kind: "cafe",
           websiteUrl: "https://gameparlour.example",
           location: "San Francisco, CA",
+          isPrivate: false,
         },
       ],
     });

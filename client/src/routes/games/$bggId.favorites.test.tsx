@@ -54,6 +54,7 @@ function stubServer(answers: {
   const changes: string[] = [];
   stubApi((url, request) => {
     if (url.pathname === "/api/games/13") return Response.json(catan);
+    if (url.pathname === "/api/me") return Response.json({ isAdmin: false });
     const method = request.method ?? "GET";
     if (method === "GET") {
       const authorization = new Headers(request.headers).get("Authorization");

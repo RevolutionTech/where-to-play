@@ -16,6 +16,7 @@ describe("GET /api/health", () => {
       db,
       bgg: new BggClient({ apiToken: "test-token" }),
       verifyAccessToken: async () => null,
+      adminUserIds: new Set(),
     });
 
     const response = await app.request("/api/health");
@@ -30,6 +31,7 @@ describe("GET /api/health", () => {
       db: unreachableDb,
       bgg: new BggClient({ apiToken: "test-token" }),
       verifyAccessToken: async () => null,
+      adminUserIds: new Set(),
     });
 
     const response = await app.request("/api/health");

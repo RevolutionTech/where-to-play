@@ -1,5 +1,6 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import type { InferResponseType } from "hono/client";
 import { Dices, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AccountControl } from "@/components/account-control";
@@ -9,7 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { mayKeepData, pageQueryKey, useAdmin } from "@/lib/admin";
 import { apiClient } from "@/lib/api";
+import { RequestFailedError, sendAsUser } from "@/lib/send-as-user";
 
 type GameSearch = {
   q?: string;
@@ -136,24 +139,32 @@ function FilterSwitch(props: {
   );
 }
 
+type SearchResponse = InferResponseType<typeof apiClient.api.games.$get, 200>;
+
 function SearchResults({ search }: { search: GameSearch & { q: string } }) {
   const navigate = useNavigate({ from: Route.fullPath });
   const page = search.page ?? 1;
+  const admin = useAdmin();
   const games = useQuery({
-    queryKey: ["games", search.q, search.expansions, search.available, page],
+    queryKey: pageQueryKey(admin, "games", search.q, search.expansions, search.available, page),
     queryFn: async () => {
-      const response = await apiClient.api.games.$get({
+      const input = {
         query: {
           q: search.q,
           expansions: search.expansions,
           available: search.available,
           page,
         },
-      });
-      if (!response.ok) throw new Error(`Game search failed with status ${response.status}`);
-      return response.json();
+      };
+      const response = admin
+        ? await sendAsUser(admin.auth, (options) => apiClient.api.admin.games.$get(input, options))
+        : await apiClient.api.games.$get(input);
+      if (!response.ok) throw new RequestFailedError(response.status);
+      return (await response.json()) as SearchResponse;
     },
-    placeholderData: keepPreviousData,
+    // Keeps the last results on the screen while the next ones load.
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery && mayKeepData(previousQuery.queryKey, admin) ? previousData : undefined,
   });
 
   if (games.isPending) {

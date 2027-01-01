@@ -1,12 +1,20 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { jwtSecret, supabaseUrl } from "./environment";
+import { adminUserId, jwtSecret, supabaseUrl } from "./environment";
 
 const base64Url = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 /** Opens later pages as a new signed-in user, with no favorites. */
 export async function signIn(page: Page) {
-  const userId = randomUUID();
+  await signInAs(page, randomUUID());
+}
+
+/** Opens later pages as the signed-in admin. All tests share this user and its favorites. */
+export async function signInAsAdmin(page: Page) {
+  await signInAs(page, adminUserId);
+}
+
+async function signInAs(page: Page, userId: string) {
   const email = "e2e@example.com";
   const expiresAt = Math.floor(Date.now() / 1000) + 3600;
 

@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 import {
+  adminUserId,
   clientPort,
   e2eDatabaseUrl,
   fakeBggPort,
@@ -37,6 +38,7 @@ export default defineConfig({
         // Keeps the real token in server/.env away from the fake.
         BGG_API_TOKEN: "e2e-fake-token",
         SUPABASE_JWT_SECRET: jwtSecret,
+        ADMIN_USER_IDS: adminUserId,
       },
       reuseExistingServer: false,
     },

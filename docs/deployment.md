@@ -73,6 +73,17 @@ In Supabase, open **Authentication → URL Configuration**. Add `https://<domain
 4. Add the three variables in Vercel, and deploy again.
 5. Turn on sign-up in Supabase (**Authentication → Sign In / Providers → Allow new users to sign up**). Do this last.
 
+### Admin
+
+An admin also sees the private collections. See [0025](decisions/0025-admin-private-collections.md).
+
+1. Sign in to the site once with the account of the admin.
+2. In Supabase, open **Authentication → Users** and copy the user ID of that account.
+3. In Vercel, add `ADMIN_USER_IDS` with that ID, for **Production**. Put commas between two or more IDs.
+4. Deploy again.
+
+To remove an admin, remove the ID from `ADMIN_USER_IDS`, and deploy again.
+
 ## Operations
 
 - **Deploy by hand:** run the **Deploy** workflow from the Actions tab.

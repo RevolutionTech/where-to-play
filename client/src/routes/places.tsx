@@ -9,7 +9,9 @@ import {
 } from "@/components/favorite-places";
 import { SiteHeader } from "@/components/site-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { mayKeepData, pageQueryKey, useAdmin } from "@/lib/admin";
 import { apiClient } from "@/lib/api";
+import { RequestFailedError, sendAsUser } from "@/lib/send-as-user";
 
 export const Route = createFileRoute("/places")({
   component: PlacesPage,
@@ -17,13 +19,21 @@ export const Route = createFileRoute("/places")({
 });
 
 function PlacesPage() {
+  const admin = useAdmin();
   const places = useQuery({
-    queryKey: ["places"],
+    queryKey: pageQueryKey(admin, "places"),
     queryFn: async () => {
-      const response = await apiClient.api.places.$get();
-      if (!response.ok) throw new Error(`Places request failed with status ${response.status}`);
-      return response.json();
+      const response = admin
+        ? await sendAsUser(admin.auth, (options) =>
+            apiClient.api.admin.places.$get(undefined, options),
+          )
+        : await apiClient.api.places.$get();
+      if (!response.ok) throw new RequestFailedError(response.status);
+      return (await response.json()) as PlacesResponse;
     },
+    // Keeps the public places on the screen while an admin's places load.
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery && mayKeepData(previousQuery.queryKey, admin) ? previousData : undefined,
   });
 
   return (
