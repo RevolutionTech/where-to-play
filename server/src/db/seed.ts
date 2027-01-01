@@ -78,6 +78,15 @@ const sampleCollections: SampleCollection[] = [
     },
     gameNames: ["Wingspan", "Azul", "Splendor"],
   },
+  {
+    slug: "sample-private-shelf",
+    name: "Sample Private Shelf",
+    kind: "individual",
+    isPrivate: true,
+    sourceKind: "csv",
+    sourceConfig: { url: "https://example.com/sample-private-shelf.csv", nameColumn: "Name" },
+    gameNames: ["Catan", "Terraforming Mars"],
+  },
 ];
 
 /** Replaces all data in the where_to_play schema and all game data in the bgg schema with a small set of sample data. */

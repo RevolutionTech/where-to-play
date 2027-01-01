@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useSession } from "@/components/session";
 import { apiClient } from "@/lib/api";
 import type { Auth } from "@/lib/auth";
+import { type HttpAnswer, SessionRejectedError, sendAsUser } from "@/lib/send-as-user";
 
 export type Favorites = InferResponseType<typeof apiClient.api.me.favorites.$get, 200>;
 
@@ -26,28 +27,6 @@ function withFavorite(favorites: Favorites, place: Place, favorited: boolean): F
   return place.kind === "collection"
     ? { ...favorites, collectionSlugs: toggle(favorites.collectionSlugs, place.slug) }
     : { ...favorites, digitalPlatformIds: toggle(favorites.digitalPlatformIds, place.bggFamilyId) };
-}
-
-type HttpAnswer = Pick<Response, "ok" | "status">;
-
-class SessionRejectedError extends Error {}
-
-/** Sends a request with the user's token. */
-async function sendAsUser<Answer extends HttpAnswer>(
-  auth: Auth,
-  send: (options: { headers: Record<string, string> }) => Promise<Answer>,
-) {
-  const accessToken = await auth.getAccessToken();
-  if (!accessToken) throw new Error("There is no access token.");
-
-  const response = await send({ headers: { Authorization: `Bearer ${accessToken}` } });
-  if (response.status === 401) {
-    // The server does not accept the session, so it is of no more use.
-    await auth.signOut();
-    throw new SessionRejectedError();
-  }
-  if (!response.ok) throw new Error(`Favorites request failed with status ${response.status}`);
-  return response;
 }
 
 function useFavoritesAccess() {

@@ -11,27 +11,43 @@ import {
 import { SiteHeader } from "@/components/site-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { mayKeepData, pageQueryKey, useAdmin } from "@/lib/admin";
 import { apiClient } from "@/lib/api";
+import { RequestFailedError, sendAsUser } from "@/lib/send-as-user";
 
 export const Route = createFileRoute("/games/$bggId")({
   component: GameDetailsPage,
   staticData: { showsCollectionRequest: true },
 });
 
-class GameNotFoundError extends Error {}
+function isGameNotFound(error: Error) {
+  return error instanceof RequestFailedError && error.status === 404;
+}
 
 function GameDetailsPage() {
   const { bggId } = Route.useParams();
+  const admin = useAdmin();
   const game = useQuery({
-    queryKey: ["game", bggId],
+    queryKey: pageQueryKey(admin, "game", bggId),
     queryFn: async () => {
-      const response = await apiClient.api.games[":bggId"].$get({ param: { bggId } });
-      if (response.status === 404) throw new GameNotFoundError();
-      if (!response.ok) throw new Error(`Game request failed with status ${response.status}`);
-      return response.json();
+      const input = { param: { bggId } };
+      const response = admin
+        ? await sendAsUser(admin.auth, (options) =>
+            apiClient.api.admin.games[":bggId"].$get(input, options),
+          )
+        : await apiClient.api.games[":bggId"].$get(input);
+      if (!response.ok) throw new RequestFailedError(response.status);
+      return (await response.json()) as GameDetailsResponse;
     },
+    // Keeps the public details on the screen while an admin's details of the same game load.
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery &&
+      previousQuery.queryKey.at(-1) === bggId &&
+      mayKeepData(previousQuery.queryKey, admin)
+        ? previousData
+        : undefined,
     // A missing game stays missing, so only retry other errors.
-    retry: (failureCount, error) => !(error instanceof GameNotFoundError) && failureCount < 1,
+    retry: (failureCount, error) => !isGameNotFound(error) && failureCount < 1,
   });
 
   return (
@@ -44,7 +60,7 @@ function GameDetailsPage() {
         </div>
       ) : game.isError ? (
         <p role="alert" className="text-destructive">
-          {game.error instanceof GameNotFoundError
+          {isGameNotFound(game.error)
             ? "We could not find this game on BoardGameGeek."
             : "This game did not load. BoardGameGeek can be slow, so try again in a moment."}
         </p>

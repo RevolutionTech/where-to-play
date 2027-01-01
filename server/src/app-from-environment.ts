@@ -1,5 +1,6 @@
 import { createApp } from "./app";
 import { createAccessTokenVerifierFromEnvironment } from "./auth/access-token-from-environment";
+import { parseAdminUserIds } from "./auth/admin-user-ids";
 import { BggClient } from "./bgg/client";
 import { createDatabase } from "./db/client";
 
@@ -28,5 +29,7 @@ export function createAppFromEnvironment(environment: NodeJS.ProcessEnv) {
 
   const verifyAccessToken = createAccessTokenVerifierFromEnvironment(environment);
 
-  return createApp({ db: createDatabase(databaseUrl), bgg, verifyAccessToken });
+  const adminUserIds = parseAdminUserIds(environment.ADMIN_USER_IDS);
+
+  return createApp({ db: createDatabase(databaseUrl), bgg, verifyAccessToken, adminUserIds });
 }

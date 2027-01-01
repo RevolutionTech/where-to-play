@@ -14,6 +14,7 @@ const bgg = new BggClient({ apiToken: "test-token" });
 const JWT_SECRET = "test-secret-with-at-least-32-characters";
 const ALICE = "11111111-1111-4111-8111-111111111111";
 const BOB = "22222222-2222-4222-8222-222222222222";
+const ADMIN = "abcdefab-cdef-4abc-8def-abcdefabcdef";
 
 const STEAM = 77349;
 const BOARD_GAME_ARENA = 70360;
@@ -23,6 +24,7 @@ const app = createApp({
   db,
   bgg,
   verifyAccessToken: createAccessTokenVerifierFromEnvironment({ SUPABASE_JWT_SECRET: JWT_SECRET }),
+  adminUserIds: new Set([ADMIN]),
 });
 
 afterAll(async () => {
@@ -147,6 +149,7 @@ describe("a token from hosted Supabase", () => {
       db,
       bgg,
       verifyAccessToken: createAccessTokenVerifierFromEnvironment({ SUPABASE_URL: supabaseUrl }),
+      adminUserIds: new Set(),
     });
 
     return async (issuer: string, keyId = "key-1") => {
@@ -208,6 +211,7 @@ describe("the sign-in settings", () => {
       db,
       bgg,
       verifyAccessToken: createAccessTokenVerifierFromEnvironment({}),
+      adminUserIds: new Set(),
     });
 
     const health = await unconfiguredApp.request("/api/health");
@@ -285,6 +289,30 @@ describe("/api/me/favorites", () => {
     expect(unknownCollection.status).toBe(404);
     expect(await privateCollection.text()).toBe(await unknownCollection.text());
     expect(await db.select().from(favoriteCollections)).toEqual([]);
+  });
+
+  it("lets an admin add, list, and remove a private favorite", async () => {
+    const added = await request(ADMIN, "PUT", "/collections/secret-shelf");
+
+    expect(added.status).toBe(204);
+    expect(await favoritesOf(ADMIN)).toEqual({
+      collectionSlugs: ["secret-shelf"],
+      digitalPlatformIds: [],
+    });
+    expect((await request(ADMIN, "DELETE", "/collections/secret-shelf")).status).toBe(204);
+    expect(await favoritesOf(ADMIN)).toEqual(noFavorites);
+  });
+
+  it("does not list a private favorite for a user who is not an admin", async () => {
+    await request(ALICE, "PUT", "/collections/kublacon");
+    await db.update(collections).set({ isPrivate: true }).where(eq(collections.slug, "kublacon"));
+    await request(ADMIN, "PUT", "/collections/kublacon");
+
+    expect(await favoritesOf(ALICE)).toEqual(noFavorites);
+    expect(await favoritesOf(ADMIN)).toEqual({
+      collectionSlugs: ["kublacon"],
+      digitalPlatformIds: [],
+    });
   });
 
   it("does not list a collection that became private", async () => {

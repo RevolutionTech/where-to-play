@@ -23,6 +23,8 @@ Browser ──/api/me/favorites + token──> server ──> PostgreSQL
 
 The server checks the token and reads the favorites of that user only. No cache keeps these responses. The `/api/games` and `/api/places` responses are the same for every user. See [0024](decisions/0024-sign-in-and-favorites.md).
 
+An admin also sees private collections. The client asks `/api/me` whether the user is an admin, and then uses the routes under `/api/admin`. No cache keeps these responses. See [0025](decisions/0025-admin-private-collections.md).
+
 ## Deployment
 
 Production runs on Vercel's free Hobby plan. Vercel serves `client/dist` and runs the server as one Node.js function. GitHub Actions migrates the database and deploys after CI passes on `main`. See [0006](decisions/0006-deployment.md) and [deployment.md](deployment.md).
@@ -38,7 +40,7 @@ The server runs on a free serverless tier, and it must be able to move to anothe
 
 ## Game Search
 
-The search page gets game data from the BGG API at request time, through the server. The server adds the public collections that own each game from the database. See [0005](decisions/0005-live-bgg-search.md).
+The search page gets game data from the BGG API at request time, through the server. The server adds the collections that own each game from the database. These are public collections, except on the admin routes. See [0005](decisions/0005-live-bgg-search.md).
 
 ## Game Page
 
@@ -46,7 +48,7 @@ The game page reads a game from the database when the database has the full deta
 
 ## Places Page
 
-The places page (`/places`) lists the public collections and the digital platforms from the database. A user adds and removes favorites there.
+The places page (`/places`) lists the public collections and the digital platforms from the database. For an admin, it also lists the private collections. A user adds and removes favorites there.
 
 ## Collection Importer
 

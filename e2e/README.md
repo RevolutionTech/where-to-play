@@ -28,6 +28,8 @@ docker compose exec postgres createdb -U postgres where_to_play_e2e
 
 No test reaches Supabase or Google. The server checks tokens with the test secret in `environment.ts`, and the client gets a Supabase URL on localhost where nothing listens. To start a test signed in, call `signIn(page)` from `sign-in.ts` before the first `goto`. It puts a session with a signed token in the browser's local storage, for a new user each time.
 
+Call `signInAsAdmin(page)` to start a test as the admin. The server gets the admin's user ID from `environment.ts`.
+
 ## Locators
 
 - Use `getByRole` for elements that have a clear accessible name, such as headings, links, and buttons.

@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { ACCOUNT_QUERY_PREFIX } from "@/lib/admin";
 import type { Auth, SignedInUser } from "@/lib/auth";
 
 export type Session =
@@ -23,8 +24,11 @@ export function SessionProvider({ auth, children }: { auth: Auth | null; childre
 
   useEffect(() => {
     return auth?.subscribe((nextUser) => {
-      // The next user of this browser must not see the favorites of the last one.
-      if (userId.current !== nextUser?.id) queryClient.removeQueries({ queryKey: ["favorites"] });
+      // The next user of this browser must not see the data of the last one.
+      if (userId.current !== nextUser?.id) {
+        queryClient.removeQueries({ queryKey: ["favorites"] });
+        queryClient.removeQueries({ queryKey: [ACCOUNT_QUERY_PREFIX] });
+      }
       userId.current = nextUser?.id;
       setUser(nextUser);
     });

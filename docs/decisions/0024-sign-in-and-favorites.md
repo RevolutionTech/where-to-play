@@ -21,9 +21,9 @@ The database is in a Supabase project that bg-shortlist also uses. The organizer
 - **The browser uses supabase-js only to sign in and to get the access token.** All data goes through our server. It checks the token with the public keys of the project, and accepts only the audience and role `authenticated` with a user ID in `sub`.
 - **The server filters each favorites query by the user ID from the token.** It connects as the table owner, so row level security does not do this. A user ID never comes from the request.
 - **Two tables, `favorite_collections` and `favorite_digital_platforms`, in `where_to_play`.** Row level security is on, with no policy and no grant, so only the server reads them. `user_id` has no foreign key to `auth.users`, because local development and CI use plain PostgreSQL, which has no `auth` schema.
-- **Favorites have their own routes under `/api/me/favorites`, which no cache keeps.** The responses under `/api/games` and `/api/places` are the same for every user and stay in the CDN cache.
-- **A user removes favorites one at a time, with the star.** The places page (`/places`) lists all public places. No route deletes all favorites at once.
-- **A collection that becomes private leaves the lists, and its favorites stay in the database.** They show again if the collection becomes public again. A `DELETE` for its slug still removes the favorite of the user, and answers 204 as for any slug.
+- **Favorites have their own routes under `/api/me/favorites`, which no cache keeps.** The responses under `/api/games` and `/api/places` are the same for every user and stay in the CDN cache. Admins have separate routes under `/api/admin` ([0025](0025-admin-private-collections.md)).
+- **A user removes favorites one at a time, with the star.** The places page (`/places`) lists all public places, and also the private collections for an admin. No route deletes all favorites at once.
+- **A collection that becomes private leaves the lists, and its favorites stay in the database.** The favorites show again if the collection becomes public again. A `DELETE` for its slug still removes the favorite of the user, and answers 204 as for any slug. An admin still sees the collection and its favorite ([0025](0025-admin-private-collections.md)).
 - **Sign-in is optional.** Without its settings, the client shows no sign-in, and the server answers 401 to the favorites routes. So the code can deploy before the settings exist.
 - **Sign-out ends this browser's session only.** The default of supabase-js also ends the sessions in bg-shortlist.
 
