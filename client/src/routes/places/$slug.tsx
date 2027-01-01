@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import type { InferResponseType } from "hono/client";
+import type { InferRequestType, InferResponseType } from "hono/client";
 import { ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { BggAccountDialog } from "@/components/bgg-account-dialog";
@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useWantToPlayRefresh, WantToPlayStatus } from "@/components/want-to-play";
+import { MAX_WEIGHT, MIN_WEIGHT, WeightFilter, type WeightRange } from "@/components/weight-filter";
 import { accountQueryKey, useAdminCheck } from "@/lib/admin";
 import { apiClient } from "@/lib/api";
 import type { Auth } from "@/lib/auth";
@@ -28,13 +29,29 @@ import { formatDate } from "@/lib/format-date";
 import { formatRange } from "@/lib/format-range";
 import { sendAsUser } from "@/lib/send-as-user";
 
+type GamesSort = NonNullable<
+  InferRequestType<(typeof apiClient.api.places)[":slug"]["games"]["$get"]>["query"]["sort"]
+>;
+
+// The select shows the sorts in this order.
+const SORT_LABELS: Record<GamesSort, string> = {
+  name: "Name",
+  rating: "BGG rating",
+  rank: "BGG rank",
+  newest: "Newest",
+  lightest: "Lightest",
+  heaviest: "Heaviest",
+};
+
 type CollectionSearch = {
   q?: string;
   expansions?: true;
   players?: number;
   maxPlaytime?: number;
+  minWeight?: number;
+  maxWeight?: number;
   wantToPlay?: true;
-  sort?: "rating";
+  sort?: Exclude<GamesSort, "name">;
   page?: number;
 };
 
@@ -49,6 +66,30 @@ function wholeNumber(value: unknown, min: number) {
   return Number.isInteger(number) && number >= min && number <= MAX_INTEGER ? number : undefined;
 }
 
+/** Returns undefined for the default sort and for an unknown one. */
+function nonDefaultSort(value: unknown): CollectionSearch["sort"] {
+  const isKnown = typeof value === "string" && Object.hasOwn(SORT_LABELS, value);
+  return isKnown && value !== "name" ? (value as CollectionSearch["sort"]) : undefined;
+}
+
+function weightBound(value: unknown) {
+  const number = Number(value);
+  return number >= MIN_WEIGHT && number <= MAX_WEIGHT ? Math.round(number * 10) / 10 : undefined;
+}
+
+/** A bound at an end of the scale is left out, because it must not hide games with no weight. */
+function weightRange(minValue: unknown, maxValue: unknown): WeightRange {
+  const min = weightBound(minValue);
+  const max = weightBound(maxValue);
+  if (min !== undefined && max !== undefined && min > max) {
+    return { minWeight: undefined, maxWeight: undefined };
+  }
+  return {
+    minWeight: min === MIN_WEIGHT ? undefined : min,
+    maxWeight: max === MAX_WEIGHT ? undefined : max,
+  };
+}
+
 export const Route = createFileRoute("/places/$slug")({
   // Leave out default values, so that shared URLs stay short.
   validateSearch: (search: Record<string, unknown>): CollectionSearch => ({
@@ -56,8 +97,9 @@ export const Route = createFileRoute("/places/$slug")({
     expansions: search.expansions === true || search.expansions === "true" ? true : undefined,
     players: wholeNumber(search.players, 1),
     maxPlaytime: wholeNumber(search.maxPlaytime, 1),
+    ...weightRange(search.minWeight, search.maxWeight),
     wantToPlay: search.wantToPlay === true || search.wantToPlay === "true" ? true : undefined,
-    sort: search.sort === "rating" ? "rating" : undefined,
+    sort: nonDefaultSort(search.sort),
     page: wholeNumber(search.page, 2),
   }),
   component: CollectionPage,
@@ -195,6 +237,8 @@ function SignedInGameList({ slug, auth, userId }: { slug: string; auth: Auth; us
       search.expansions,
       search.players,
       search.maxPlaytime,
+      search.minWeight,
+      search.maxWeight,
       search.sort,
       // A new list on the server can match other games.
       wantToPlay ? bggAccount?.syncedAt : false,
@@ -208,6 +252,8 @@ function SignedInGameList({ slug, auth, userId }: { slug: string; auth: Auth; us
           expansions: search.expansions,
           players: search.players,
           maxPlaytime: search.maxPlaytime,
+          minWeight: search.minWeight,
+          maxWeight: search.maxWeight,
           wantToPlay: search.wantToPlay,
           sort: search.sort,
           page,
@@ -254,17 +300,23 @@ function SignedInGameList({ slug, auth, userId }: { slug: string; auth: Auth; us
           value={search.maxPlaytime}
           onChange={(maxPlaytime) => setFilter({ maxPlaytime })}
         />
+        <WeightFilter
+          minWeight={search.minWeight}
+          maxWeight={search.maxWeight}
+          onCommit={(range) => setFilter(range)}
+        />
         <div className="flex items-center gap-2">
           <Label htmlFor="sort">Sort by</Label>
           <NativeSelect
             id="sort"
             value={search.sort ?? "name"}
-            onChange={(event) =>
-              setFilter({ sort: event.target.value === "rating" ? "rating" : undefined })
-            }
+            onChange={(event) => setFilter({ sort: nonDefaultSort(event.target.value) })}
           >
-            <NativeSelectOption value="name">Name</NativeSelectOption>
-            <NativeSelectOption value="rating">BGG rating</NativeSelectOption>
+            {Object.entries(SORT_LABELS).map(([sort, label]) => (
+              <NativeSelectOption key={sort} value={sort}>
+                {label}
+              </NativeSelectOption>
+            ))}
           </NativeSelect>
         </div>
         <FilterSwitch
@@ -393,6 +445,7 @@ function GameFacts({ game }: { game: GamesResponse["results"][number] }) {
       {players ? <span>{players === "1" ? "1 player" : `${players} players`}</span> : null}
       {playtime ? <span>{playtime} min</span> : null}
       {game.bggRating ? <span>BGG rating {game.bggRating.toFixed(1)}</span> : null}
+      {game.weight ? <span>Weight {game.weight.toFixed(1)}</span> : null}
     </span>
   );
 }

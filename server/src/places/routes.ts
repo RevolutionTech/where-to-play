@@ -41,7 +41,27 @@ const listedCollectionFields = {
 
 const collectionNotFound = { error: "Collection not found." as const };
 
-type CollectionGamesSort = "name" | "rating";
+const SORT_ORDERS = {
+  name: sql`lower(${games.name})`,
+  rating: sql`${games.bggRating} desc nulls last`,
+  rank: sql`${games.bggRank} asc nulls last`,
+  newest: sql`${games.yearPublished} desc nulls last`,
+  lightest: sql`${games.weight} asc nulls last`,
+  heaviest: sql`${games.weight} desc nulls last`,
+} satisfies Record<string, SQL>;
+
+type CollectionGamesSort = keyof typeof SORT_ORDERS;
+
+function isSort(value: unknown): value is CollectionGamesSort {
+  return typeof value === "string" && Object.hasOwn(SORT_ORDERS, value);
+}
+
+const MIN_WEIGHT = 1;
+const MAX_WEIGHT = 5;
+
+// The weight filter and the weight that a user sees must use the same rounding. The column is a
+// "real", so round it as a "numeric", and send the rounded value to the client.
+const roundedWeight = sql<number | null>`round(${games.weight}::numeric, 1)`.mapWith(Number);
 
 // Hono derives the client's query parameter names from these keys, and makes the optional keys
 // optional for the client too.
@@ -50,6 +70,8 @@ type CollectionGamesQuery = {
   expansions?: boolean;
   players?: number;
   maxPlaytime?: number;
+  minWeight?: number;
+  maxWeight?: number;
   /** Keep only games on the "Want to Play" list of the user. */
   wantToPlay?: boolean;
   sort?: CollectionGamesSort;
@@ -63,20 +85,32 @@ function positiveInteger(value: unknown) {
   return Number.isInteger(number) && number >= 1 && number <= MAX_INTEGER ? number : null;
 }
 
+/** Returns undefined for a missing value, and null for a value that is not valid. */
+function weightBound(value: unknown) {
+  if (value === undefined) return undefined;
+  const isDecimal = typeof value === "string" && /^\d+(\.\d+)?$/.test(value);
+  const number = isDecimal ? Number(value) : Number.NaN;
+  return number >= MIN_WEIGHT && number <= MAX_WEIGHT ? number : null;
+}
+
 const collectionGamesQueryValidator = validator(
   "query",
   (query, c): CollectionGamesQuery | Response => {
     const { q, expansions, wantToPlay, sort = "name" } = query;
     const players = positiveInteger(query.players);
     const maxPlaytime = positiveInteger(query.maxPlaytime);
+    const minWeight = weightBound(query.minWeight);
+    const maxWeight = weightBound(query.maxWeight);
     const page = positiveInteger(query.page);
     if (
       (q !== undefined && typeof q !== "string") ||
       (expansions !== undefined && expansions !== "true" && expansions !== "false") ||
       (wantToPlay !== undefined && wantToPlay !== "true" && wantToPlay !== "false") ||
-      (sort !== "name" && sort !== "rating") ||
+      !isSort(sort) ||
       players === null ||
       maxPlaytime === null ||
+      minWeight === null ||
+      maxWeight === null ||
       page === null
     ) {
       return c.json({ error: "A filter, the sort, or the page is not valid." as const }, 400);
@@ -86,6 +120,8 @@ const collectionGamesQueryValidator = validator(
       expansions: expansions === "true",
       players,
       maxPlaytime,
+      minWeight,
+      maxWeight,
       wantToPlay: wantToPlay === "true",
       sort,
       page,
@@ -159,8 +195,10 @@ export function createPlacesRoutes({ db, verifyAccessToken, visibility }: Places
           expansions: includeExpansions,
           players,
           maxPlaytime,
+          minWeight,
+          maxWeight,
           wantToPlay,
-          sort,
+          sort = "name",
           page = 1,
         } = c.req.valid("query");
         const userId = c.get("userId");
@@ -179,6 +217,8 @@ export function createPlacesRoutes({ db, verifyAccessToken, visibility }: Places
           maxPlaytime === undefined
             ? undefined
             : sql`${games.maxPlaytimeMinutes} <= ${maxPlaytime}::integer`,
+          minWeight === undefined ? undefined : sql`${roundedWeight} >= ${minWeight}::numeric`,
+          maxWeight === undefined ? undefined : sql`${roundedWeight} <= ${maxWeight}::numeric`,
         );
 
         const [matches] = await db
@@ -198,15 +238,13 @@ export function createPlacesRoutes({ db, verifyAccessToken, visibility }: Places
             minPlaytimeMinutes: games.minPlaytimeMinutes,
             maxPlaytimeMinutes: games.maxPlaytimeMinutes,
             bggRating: games.bggRating,
+            weight: roundedWeight,
           })
           .from(collectionGames)
           .innerJoin(games, eq(games.bggId, collectionGames.bggId))
           .where(filters)
           // The BGG ID gives equal games a fixed order, so that no game is on two pages.
-          .orderBy(
-            sort === "rating" ? sql`${games.bggRating} desc nulls last` : sql`lower(${games.name})`,
-            asc(games.bggId),
-          )
+          .orderBy(SORT_ORDERS[sort], asc(games.bggId))
           .limit(COLLECTION_GAMES_PAGE_SIZE)
           .offset((page - 1) * COLLECTION_GAMES_PAGE_SIZE);
 

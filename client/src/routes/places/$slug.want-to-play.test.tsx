@@ -34,6 +34,7 @@ function game(bggId: number, name: string) {
     minPlaytimeMinutes: null,
     maxPlaytimeMinutes: null,
     bggRating: null,
+    weight: null,
   };
 }
 

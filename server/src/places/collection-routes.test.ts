@@ -103,6 +103,8 @@ beforeEach(async () => {
       minPlaytimeMinutes: 60,
       maxPlaytimeMinutes: 120,
       bggRating: 7.1,
+      bggRank: 500,
+      weight: 2.2791,
     },
     {
       bggId: SEAFARERS,
@@ -121,6 +123,9 @@ beforeEach(async () => {
       maxPlayers: 4,
       maxPlaytimeMinutes: 45,
       bggRating: 7.7,
+      bggRank: 80,
+      yearPublished: 2017,
+      weight: 1.76,
     },
     {
       bggId: BRASS,
@@ -130,6 +135,9 @@ beforeEach(async () => {
       maxPlayers: 4,
       maxPlaytimeMinutes: 180,
       bggRating: 7.7,
+      bggRank: 20,
+      yearPublished: 2007,
+      weight: 3.86,
     },
     { bggId: MYSTERY, name: "Mystery Game" },
   ]);
@@ -232,6 +240,7 @@ describe("GET /api/places/:slug/games", () => {
           minPlaytimeMinutes: 60,
           maxPlaytimeMinutes: 120,
           bggRating: 7.1,
+          weight: 2.3,
         },
       ],
     });
@@ -268,6 +277,71 @@ describe("GET /api/places/:slug/games", () => {
 
   it("sorts by rating, with equal ratings by BGG ID and no rating last", async () => {
     expect(await listedIds("?sort=rating")).toEqual([BRASS, AZUL, CATAN, MYSTERY]);
+  });
+
+  it("sorts by BGG rank, with no rank last", async () => {
+    expect(await listedIds("?sort=rank")).toEqual([BRASS, AZUL, CATAN, MYSTERY]);
+  });
+
+  it("sorts by the newest year, with no year last", async () => {
+    expect(await listedIds("?sort=newest")).toEqual([AZUL, BRASS, CATAN, MYSTERY]);
+  });
+
+  it("sorts from the lightest game, with no weight last", async () => {
+    expect(await listedIds("?sort=lightest")).toEqual([AZUL, CATAN, BRASS, MYSTERY]);
+  });
+
+  it("sorts from the heaviest game, with no weight last", async () => {
+    expect(await listedIds("?sort=heaviest")).toEqual([BRASS, CATAN, AZUL, MYSTERY]);
+  });
+
+  it("gives the weight with one decimal, and null when it is not known", async () => {
+    const { results } = await listGames();
+
+    expect(results).toMatchObject([
+      { bggId: AZUL, weight: 1.8 },
+      { bggId: BRASS, weight: 3.9 },
+      { bggId: CATAN, weight: 2.3 },
+      { bggId: MYSTERY, weight: null },
+    ]);
+  });
+
+  it("keeps the games of at least the minimum weight", async () => {
+    expect(await listedIds("?minWeight=2")).toEqual([BRASS, CATAN]);
+  });
+
+  it("keeps the games of at most the maximum weight", async () => {
+    expect(await listedIds("?maxWeight=3")).toEqual([AZUL, CATAN]);
+  });
+
+  it("keeps the games between the two weights, with the bounds included", async () => {
+    expect(await listedIds("?minWeight=1.8&maxWeight=2.3")).toEqual([AZUL, CATAN]);
+  });
+
+  it("keeps no game when the minimum weight is above the maximum", async () => {
+    expect(await listGames("?minWeight=4&maxWeight=2")).toMatchObject({ total: 0, results: [] });
+  });
+
+  it("leaves out a game with no weight only when a weight bound is set", async () => {
+    expect(await listedIds()).toContain(MYSTERY);
+    expect(await listedIds("?minWeight=1")).toEqual([AZUL, BRASS, CATAN]);
+    expect(await listedIds("?maxWeight=5")).toEqual([AZUL, BRASS, CATAN]);
+  });
+
+  it.each([
+    [2.04, "maxWeight=2", true],
+    [2.06, "maxWeight=2", false],
+    [1.96, "minWeight=2", true],
+    [1.94, "minWeight=2", false],
+    // A stored 2.05 shows as 2.1.
+    [2.05, "minWeight=2.1", true],
+    [2.05, "maxWeight=2", false],
+  ])("compares the rounded weight: a weight of %f with %s", async (weight, query, isKept) => {
+    await db.update(games).set({ weight }).where(eq(games.bggId, CATAN));
+
+    const ids = await listedIds(`?q=catan&${query}`);
+
+    expect(ids).toEqual([CATAN].filter(() => isKept));
   });
 
   it("lists a game once when several of its names match", async () => {
@@ -352,6 +426,17 @@ describe("GET /api/places/:slug/games", () => {
     "page=0",
     "page=2147483648",
     "sort=year",
+    "sort=toString",
+    "minWeight=",
+    "minWeight=0.9",
+    "minWeight=5.1",
+    "minWeight=heavy",
+    "minWeight=NaN",
+    "minWeight=0x2",
+    "maxWeight=",
+    "maxWeight=0",
+    "maxWeight=6",
+    "maxWeight=2&maxWeight=3",
     "expansions=yes",
     "q=a&q=b",
   ])("refuses %s", async (query) => {
