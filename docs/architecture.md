@@ -25,6 +25,10 @@ The server checks the token and reads the favorites of that user only. No cache 
 
 An admin also sees private collections. The client asks `/api/me` whether the user is an admin, and then uses the routes under `/api/admin`. No cache keeps these responses. See [0025](decisions/0025-admin-private-collections.md).
 
+## BoardGameGeek Account
+
+A signed-in user can link a BoardGameGeek username, under `/api/me/bgg-account`. The server reads the "Want to Play" list of that username from BGG and stores a copy. The collection page can then keep only the games on that list. No cache keeps these responses. See [0027](decisions/0027-bgg-account-link.md).
+
 ## Deployment
 
 Production runs on Vercel's free Hobby plan. Vercel serves `client/dist` and runs the server as one Node.js function. GitHub Actions migrates the database and deploys after CI passes on `main`. See [0006](decisions/0006-deployment.md) and [deployment.md](deployment.md).

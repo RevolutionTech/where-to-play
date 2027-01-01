@@ -74,6 +74,7 @@ function stubServer(answers: Record<string, (url: URL) => Answer> = {}) {
     "/api/admin/places/sample-shelf": () => Response.json(secretShelf),
     "/api/admin/places/sample-shelf/games": () => Response.json(gamePage([game(822, "Azul")])),
     "/api/me/favorites": () => Response.json({ collectionSlugs: [], digitalPlatformIds: [] }),
+    "/api/me/bgg-account": () => Response.json({ account: null }),
   };
   const requests = stubApi((url, request) => {
     const answer = answers[url.pathname] ?? usualAnswers[url.pathname];

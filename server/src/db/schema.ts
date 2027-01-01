@@ -531,3 +531,32 @@ export const favoriteDigitalPlatforms = whereToPlay
   )
   // No policy: only the server reads this table.
   .enableRLS();
+
+// The BoardGameGeek username that a signed-in user linked, and a copy of that user's
+// "Want to Play" list. See docs/decisions/0027-bgg-account-link.md.
+export const bggAccounts = whereToPlay
+  .table("bgg_accounts", {
+    userId: uuid("user_id").primaryKey(),
+    username: text("username").notNull(),
+    /** When the list was last read from BGG. */
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  })
+  // No policy: only the server reads this table.
+  .enableRLS();
+
+export const wantToPlayGames = whereToPlay
+  .table(
+    "want_to_play_games",
+    {
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => bggAccounts.userId, { onDelete: "cascade" }),
+      // No foreign key to "bgg.games": the list can have games that we do not store yet. They
+      // match as soon as a collection adds them.
+      bggId: integer("bgg_id").notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.userId, table.bggId] })],
+  )
+  // No policy: only the server reads this table.
+  .enableRLS();

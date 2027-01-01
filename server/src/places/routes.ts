@@ -4,6 +4,7 @@ import { validator } from "hono/validator";
 import type { AccessTokenVerifier } from "../auth/access-token";
 import { createSignedInOnly } from "../auth/signed-in-only";
 import { DIGITAL_IMPLEMENTATION_PREFIX, toDigitalImplementations } from "../bgg/client";
+import { findBggAccount } from "../bgg-account/accounts";
 import type { Database } from "../db/client";
 import { type CollectionVisibility, visibleCollections } from "../db/collection-visibility";
 import {
@@ -13,6 +14,7 @@ import {
   gameNames,
   games,
   normalizeGameName,
+  wantToPlayGames,
 } from "../db/schema";
 import { privateNoStore } from "../private-no-store";
 import { PUBLIC_CACHE_CONTROL } from "../public-cache-control";
@@ -48,6 +50,8 @@ type CollectionGamesQuery = {
   expansions?: boolean;
   players?: number;
   maxPlaytime?: number;
+  /** Keep only games on the "Want to Play" list of the user. */
+  wantToPlay?: boolean;
   sort?: CollectionGamesSort;
   page?: number;
 };
@@ -62,13 +66,14 @@ function positiveInteger(value: unknown) {
 const collectionGamesQueryValidator = validator(
   "query",
   (query, c): CollectionGamesQuery | Response => {
-    const { q, expansions, sort = "name" } = query;
+    const { q, expansions, wantToPlay, sort = "name" } = query;
     const players = positiveInteger(query.players);
     const maxPlaytime = positiveInteger(query.maxPlaytime);
     const page = positiveInteger(query.page);
     if (
       (q !== undefined && typeof q !== "string") ||
       (expansions !== undefined && expansions !== "true" && expansions !== "false") ||
+      (wantToPlay !== undefined && wantToPlay !== "true" && wantToPlay !== "false") ||
       (sort !== "name" && sort !== "rating") ||
       players === null ||
       maxPlaytime === null ||
@@ -81,6 +86,7 @@ const collectionGamesQueryValidator = validator(
       expansions: expansions === "true",
       players,
       maxPlaytime,
+      wantToPlay: wantToPlay === "true",
       sort,
       page,
     };
@@ -153,13 +159,19 @@ export function createPlacesRoutes({ db, verifyAccessToken, visibility }: Places
           expansions: includeExpansions,
           players,
           maxPlaytime,
+          wantToPlay,
           sort,
           page = 1,
         } = c.req.valid("query");
+        const userId = c.get("userId");
+        if (wantToPlay && !(await findBggAccount(db, userId))) {
+          return c.json({ error: "Link a BoardGameGeek account first." as const }, 409);
+        }
         const filters = and(
           eq(collectionGames.collectionId, collection.id),
           q === undefined ? undefined : nameContains(db, q),
           includeExpansions ? undefined : isNotExpansion,
+          wantToPlay ? isOnWantToPlayList(db, userId) : undefined,
           // The casts stop Postgres from reading a large number as a "smallint".
           players === undefined
             ? undefined
@@ -229,6 +241,15 @@ async function countGames(db: Database, collectionId: number) {
     .innerJoin(games, eq(games.bggId, collectionGames.bggId))
     .where(eq(collectionGames.collectionId, collectionId));
   return { gameCount: counts?.gameCount ?? 0, expansionCount: counts?.expansionCount ?? 0 };
+}
+
+function isOnWantToPlayList(db: Database, userId: string) {
+  return exists(
+    db
+      .select({ found: sql`1` })
+      .from(wantToPlayGames)
+      .where(and(eq(wantToPlayGames.userId, userId), eq(wantToPlayGames.bggId, games.bggId))),
+  );
 }
 
 /** Matches a game when one of its names contains the text. */

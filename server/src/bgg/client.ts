@@ -1,6 +1,6 @@
 import { decodeHTML } from "entities";
 import { XMLParser } from "fast-xml-parser";
-import { ensureOk, type Fetch, redactUrl, type Sleep, sleep } from "../http";
+import { ensureOk, type Fetch, HttpError, redactUrl, type Sleep, sleep } from "../http";
 
 const BGG_URL = "https://boardgamegeek.com";
 
@@ -145,6 +145,15 @@ const xmlParser = new XMLParser({
 /** BGG refused the login, so no tag change can succeed until a new client logs in. */
 export class BggLoginError extends Error {}
 
+export class BggUserNotFoundError extends Error {
+  constructor() {
+    super("BGG has no user with this username.");
+  }
+}
+
+/** BGG was still preparing its answer when the retries ran out. A later request can get it. */
+export class BggNotReadyError extends Error {}
+
 // BGG answers these when it is busy or restarting. A later request usually works.
 const RETRYABLE_STATUSES = new Set([202, 429, 500, 502, 503, 504]);
 
@@ -217,6 +226,45 @@ export class BggClient {
       items.push(...list.items.map((item) => toUserCollectionItem(item, privateInfo)));
     }
     return items;
+  }
+
+  /**
+   * Returns the games and expansions on a user's "Want to Play" list. No error has the username
+   * in its message, so that callers can log it.
+   */
+  async fetchWantToPlayBggIds(username: string): Promise<number[]> {
+    const url = withParams(`${this.options.baseUrl}/xmlapi2/collection`, {
+      username,
+      wanttoplay: "1",
+      brief: "1",
+    });
+    let response: Response;
+    try {
+      response = await this.request(url);
+    } catch (error) {
+      // The message of an HttpError has the body of the answer, which can repeat the username.
+      if (error instanceof HttpError) throw new Error(`BGG answered ${error.status}.`);
+      throw error;
+    }
+    const parsed = xmlParser.parse(await response.text()) as {
+      items?: { totalitems?: string; item?: XmlItem[] };
+      errors?: { error?: { message?: string }[] };
+    };
+    const errors = asArray(parsed.errors?.error);
+    if (errors.some((error) => error.message === "Invalid username specified")) {
+      throw new BggUserNotFoundError();
+    }
+    // An answer of another kind must not count as an empty list, which would replace a full one.
+    if (parsed.errors || parsed.items?.totalitems === undefined) {
+      throw new Error("BGG sent no Want to Play list.");
+    }
+    const items = parsed.items.item ?? [];
+    const total = Number(parsed.items.totalitems);
+    if (items.length !== total) {
+      throw new Error(`BGG said the list has ${total} items, but sent ${items.length}.`);
+    }
+    // A user can have a game in the collection more than once.
+    return [...new Set(items.map((item) => Number(item.objectid)))];
   }
 
   /** Returns every play that a user logged. It throws when a page is missing. */
@@ -381,9 +429,8 @@ export class BggClient {
 
       await response.body?.cancel();
       if (retry >= this.options.maxRetries) {
-        throw new Error(
-          `BGG still answered ${response.status} after ${retry} retries: ${redactUrl(url)}`,
-        );
+        const message = `BGG still answered ${response.status} after ${retry} retries: ${redactUrl(url)}`;
+        throw response.status === 202 ? new BggNotReadyError(message) : new Error(message);
       }
       console.log(`  BGG answered ${response.status}. Waiting ${backoffMs / 1000} s.`);
       if (response.status === 429) this.widenRequestGap();

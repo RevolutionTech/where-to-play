@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { UserRound } from "lucide-react";
 import { useState } from "react";
+import { BggAccountDialog } from "@/components/bgg-account-dialog";
 import { useSession } from "@/components/session";
 import { SignInDialog } from "@/components/sign-in-dialog";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { Auth, SignedInUser } from "@/lib/auth";
+import { useBggAccount } from "@/lib/bgg-account";
 
 export function AccountControl() {
   const session = useSession();
@@ -36,6 +38,7 @@ function SignInControl({ auth }: { auth: Auth }) {
 }
 
 function AccountMenu({ auth, user }: { auth: Auth; user: SignedInUser }) {
+  const [bggDialogOpen, setBggDialogOpen] = useState(false);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -50,11 +53,26 @@ function AccountMenu({ auth, user }: { auth: Auth; user: SignedInUser }) {
         <DropdownMenuItem asChild>
           <Link to="/places">My favorites</Link>
         </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setBggDialogOpen(true)}>
+          <BggAccountItemLabel auth={auth} userId={user.id} />
+        </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link to="/privacy">Privacy</Link>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => auth.signOut()}>Sign out</DropdownMenuItem>
       </DropdownMenuContent>
+      <BggAccountDialog
+        auth={auth}
+        userId={user.id}
+        open={bggDialogOpen}
+        onOpenChange={setBggDialogOpen}
+      />
     </DropdownMenu>
   );
+}
+
+// A component of its own, so that the account loads only when the menu is open.
+function BggAccountItemLabel({ auth, userId }: { auth: Auth; userId: string }) {
+  const account = useBggAccount(auth, userId);
+  return account.data?.account ? "BoardGameGeek account" : "Link BoardGameGeek account";
 }

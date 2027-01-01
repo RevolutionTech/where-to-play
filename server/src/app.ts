@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { createAdminRoutes } from "./admin/routes";
 import type { AccessTokenVerifier } from "./auth/access-token";
 import type { BggClient } from "./bgg/client";
+import { createBggAccountRoutes } from "./bgg-account/routes";
 import type { Database } from "./db/client";
 import { createFavoritesRoutes } from "./favorites/routes";
 import { createGamesRoutes } from "./games/routes";
@@ -32,6 +33,7 @@ export function createApp({ db, bgg, verifyAccessToken, adminUserIds }: AppDepen
     .route("/games", createGamesRoutes({ db, bgg, visibility: "public" }))
     .route("/places", createPlacesRoutes({ db, verifyAccessToken, visibility: "public" }))
     .route("/me", createMeRoutes({ verifyAccessToken, adminUserIds }))
+    .route("/me/bgg-account", createBggAccountRoutes({ db, bgg, verifyAccessToken }))
     .route("/me/favorites", createFavoritesRoutes({ db, verifyAccessToken, adminUserIds }))
     .route("/admin", createAdminRoutes({ db, bgg, verifyAccessToken, adminUserIds }));
 }

@@ -19,8 +19,8 @@ function PrivacyPage() {
       </Link>
       <h1 className="text-3xl font-bold tracking-tight">Privacy</h1>
       <p>
-        You can search for games without an account. Sign-in is only for favorites and for the list
-        of games in a collection.
+        You can search for games without an account. Sign-in is only for favorites, for the list of
+        games in a collection, and for your linked BoardGameGeek account.
       </p>
 
       <Section title="What we store when you sign in">
@@ -32,9 +32,23 @@ function PrivacyPage() {
       </Section>
       <Section title="How we use it">
         <p>
-          Only to sign you in, to show your favorites, to show you the games in a collection, and to
-          fill in the form below. We do not sell it, and we share it only through that form.
-          Supabase and Vercel host this site, so they process it for us.
+          Only to sign you in, to show your favorites, to show you the games in a collection, to
+          filter them by your Want to Play list, and to fill in the form below. We do not sell it.
+          We share it only through that form, and we send your BoardGameGeek username to
+          BoardGameGeek to read your list. Supabase and Vercel host this site, so they process it
+          for us.
+        </p>
+      </Section>
+      <Section title="Link a BoardGameGeek account">
+        <p>
+          When you link an account, we store your BoardGameGeek username and a copy of your Want to
+          Play list. We read only what BoardGameGeek shows publicly, and we never ask for your
+          BoardGameGeek password. We read the list again when you ask for it, and when you use the
+          filter and our copy is more than a day old.
+        </p>
+        <p>
+          To delete both, open the Account menu, select “BoardGameGeek account”, and then select
+          “Unlink”.
         </p>
       </Section>
       <Section title="Tell us about a collection that is out of date">
@@ -59,7 +73,8 @@ function PrivacyPage() {
           >
             {CONTACT_EMAIL}
           </a>{" "}
-          from the address that you sign in with. We then delete your account and your favorites.
+          from the address that you sign in with. We then delete your account, your favorites, your
+          BoardGameGeek username, and the copy of your Want to Play list.
         </p>
       </Section>
     </main>
