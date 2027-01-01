@@ -187,7 +187,7 @@ describe("syncing thing details", () => {
     });
   });
 
-  it("saves weight, image, mechanics and families, and marks the details as synced", async () => {
+  it("saves weight, images, mechanics and families, and marks the details as synced", async () => {
     const web = fakeWeb(bggCollection(), bggThings());
     await sync(web, { jobs: ["collection"] });
 
@@ -195,6 +195,7 @@ describe("syncing thing details", () => {
     expect(catan?.weight).toBeCloseTo(2.2791);
     expect(catan?.type).toBe("base_game");
     expect(catan?.imageUrl).toMatch(/^https:\/\//);
+    expect(catan?.thumbnailUrl).toMatch(/^https:\/\/.*__small\//);
     expect(catan?.detailsSyncedAt).toBeInstanceOf(Date);
     const catanMechanics = await db
       .select({ name: mechanics.name })
@@ -210,6 +211,23 @@ describe("syncing thing details", () => {
     expect(catanFamilies.map((row) => row.name)).toContain("Components: Hexagonal Tiles");
     const [seafarers] = await db.select().from(games).where(eq(games.bggId, SEAFARERS));
     expect(seafarers?.type).toBe("expansion");
+  });
+
+  it("replaces the thumbnail on the next sync", async () => {
+    await sync(fakeWeb(bggCollection(), bggThings()), { jobs: ["collection"] });
+
+    const changed = new Map(recordedThings);
+    changed.set(
+      CATAN,
+      thingItem("thing-catan.xml").replace(
+        /<thumbnail>[^<]*<\/thumbnail>/,
+        "<thumbnail>https://images.example/new-catan-thumbnail.png</thumbnail>",
+      ),
+    );
+    await sync(fakeWeb(bggCollection(), bggThings(changed)), { jobs: ["things"] });
+
+    const [catan] = await db.select().from(games).where(eq(games.bggId, CATAN));
+    expect(catan?.thumbnailUrl).toBe("https://images.example/new-catan-thumbnail.png");
   });
 
   it("saves the categories of each game", async () => {

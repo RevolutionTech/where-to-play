@@ -197,6 +197,11 @@ async function importCollection(
           );
       }
 
+      await db
+        .update(collections)
+        .set({ lastImportedAt: sql`now()` })
+        .where(eq(collections.id, collection.id));
+
       if (collection.bggTag) {
         await recordTagRemovals(db, collection.bggTag, removedBggIds, addedBggIds);
       }
@@ -318,6 +323,7 @@ async function saveThingBatch(db: DatabaseOrTransaction, things: BggThing[]) {
         type: thing.isExpansion ? ("expansion" as const) : ("base_game" as const),
         description: thing.description,
         imageUrl: thing.imageUrl,
+        thumbnailUrl: thing.thumbnailUrl,
         weight: thing.weight,
         yearPublished: thing.yearPublished,
         minPlayers: thing.minPlayers,
@@ -337,6 +343,7 @@ async function saveThingBatch(db: DatabaseOrTransaction, things: BggThing[]) {
         type: sql`excluded.type`,
         description: sql`excluded.description`,
         imageUrl: sql`excluded.image_url`,
+        thumbnailUrl: sql`excluded.thumbnail_url`,
         weight: sql`excluded.weight`,
         yearPublished: sql`excluded.year_published`,
         minPlayers: sql`excluded.min_players`,

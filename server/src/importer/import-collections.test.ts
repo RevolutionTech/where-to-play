@@ -1909,6 +1909,82 @@ describe("protecting collections from broken sources", () => {
   });
 });
 
+describe("the last import date", () => {
+  const EARLIER_IMPORT = new Date("2026-01-01T00:00:00Z");
+  const sheetUrl = "https://docs.google.com/spreadsheets/d/sheet-1/edit";
+  const catanSheet = googleSheet("sheet-1", [["Game"], ["Catan"]]);
+
+  async function addImportedCollection() {
+    await addCollection("gamescape", "google_sheet", { url: sheetUrl });
+    await db.update(collections).set({ lastImportedAt: EARLIER_IMPORT });
+    await addGame("Catan", 13);
+  }
+
+  async function lastImportedAt() {
+    const [collection] = await db
+      .select({ lastImportedAt: collections.lastImportedAt })
+      .from(collections);
+    return collection?.lastImportedAt;
+  }
+
+  it("is set by the first successful import", async () => {
+    await addCollection("gamescape", "google_sheet", { url: sheetUrl });
+    await addGame("Catan", 13);
+    expect(await lastImportedAt()).toBeNull();
+
+    await importWith(fakeWeb(catanSheet, bggLogin, bggAddTag));
+
+    expect(await lastImportedAt()).toBeInstanceOf(Date);
+  });
+
+  it("advances when an import changes no games", async () => {
+    await addImportedCollection();
+    await importWith(fakeWeb(catanSheet, bggLogin, bggAddTag));
+    await db.update(collections).set({ lastImportedAt: EARLIER_IMPORT });
+
+    const [report] = await importWith(fakeWeb(catanSheet));
+
+    expect(report).toMatchObject({ outcome: "imported", addedGameCount: 0, removedGameCount: 0 });
+    expect((await lastImportedAt())?.getTime()).toBeGreaterThan(EARLIER_IMPORT.getTime());
+  });
+
+  it("advances when the BGG tag sync fails after the import", async () => {
+    await addImportedCollection();
+
+    const [report] = await importWith(fakeWeb(catanSheet, bggLoginBlocked));
+
+    expect(report?.tags.failedTagCount).toBe(1);
+    expect((await lastImportedAt())?.getTime()).toBeGreaterThan(EARLIER_IMPORT.getTime());
+  });
+
+  it("does not change when the importer skips an untrusted source", async () => {
+    await addImportedCollection();
+
+    const [report] = await importWith(fakeWeb(googleSheet("sheet-1", [["Game"]])));
+
+    expect(report?.outcome).toBe("skipped");
+    expect(await lastImportedAt()).toEqual(EARLIER_IMPORT);
+  });
+
+  it("does not change when the import fails", async () => {
+    await addImportedCollection();
+
+    const [report] = await importWith(fakeWeb(() => new Response("", { status: 404 })));
+
+    expect(report?.outcome).toBe("failed");
+    expect(await lastImportedAt()).toEqual(EARLIER_IMPORT);
+  });
+
+  it("does not change in a dry run", async () => {
+    await addImportedCollection();
+
+    const [report] = await importWith(fakeWeb(catanSheet), { dryRun: true });
+
+    expect(report?.outcome).toBe("imported");
+    expect(await lastImportedAt()).toEqual(EARLIER_IMPORT);
+  });
+});
+
 describe("a dry run", () => {
   it("reports the changes, but saves nothing and changes no BGG tags", async () => {
     await addCollection("gamescape", "google_sheet", {
