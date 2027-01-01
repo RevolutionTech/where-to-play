@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -45,6 +46,11 @@ export function BggAccountDialog(
 function BggAccountDialogBody({ auth, userId, onLinked }: Props) {
   const account = useBggAccount(auth, userId);
   const linked = account.data?.account;
+  const [justLinked, setJustLinked] = useState(false);
+  const handleLinked = () => {
+    setJustLinked(true);
+    onLinked?.();
+  };
 
   return (
     <>
@@ -56,9 +62,9 @@ function BggAccountDialogBody({ auth, userId, onLinked }: Props) {
         </DialogDescription>
       </DialogHeader>
       {linked ? (
-        <LinkedAccount auth={auth} userId={userId} account={linked} />
+        <LinkedAccount auth={auth} userId={userId} account={linked} justLinked={justLinked} />
       ) : linked === null ? (
-        <LinkForm auth={auth} userId={userId} onLinked={onLinked} />
+        <LinkForm auth={auth} userId={userId} onLinked={handleLinked} />
       ) : account.isError ? (
         <ErrorMessage>Your account did not load. Close this and try again.</ErrorMessage>
       ) : (
@@ -107,10 +113,12 @@ function LinkedAccount({
   auth,
   userId,
   account,
+  justLinked,
 }: {
   auth: Auth;
   userId: string;
   account: BggAccount;
+  justLinked: boolean;
 }) {
   const refresh = useBggListRequest(auth, userId);
   const unlink = useUnlinkBggAccount(auth, userId);
@@ -139,12 +147,25 @@ function LinkedAccount({
         >
           Unlink
         </Button>
-        <Button size="lg" disabled={refresh.isPending} onClick={() => refresh.start()}>
-          Refresh list
-        </Button>
+        {justLinked ? (
+          <DialogClose asChild>
+            <Button ref={focusOnMount} size="lg">
+              Done
+            </Button>
+          </DialogClose>
+        ) : (
+          <Button size="lg" disabled={refresh.isPending} onClick={() => refresh.start()}>
+            Refresh list
+          </Button>
+        )}
       </div>
     </div>
   );
+}
+
+// Defined outside the component, so that React calls it only when the button appears.
+function focusOnMount(button: HTMLButtonElement | null) {
+  button?.focus();
 }
 
 function PendingMessage({ isPending }: { isPending: boolean }) {
