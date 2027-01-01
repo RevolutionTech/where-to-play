@@ -13,9 +13,9 @@ import { mayKeepData, pageQueryKey, useAdmin } from "@/lib/admin";
 import { apiClient } from "@/lib/api";
 import { RequestFailedError, sendAsUser } from "@/lib/send-as-user";
 
-export const Route = createFileRoute("/places")({
+export const Route = createFileRoute("/places/")({
   component: PlacesPage,
-  staticData: { showsCollectionRequest: true },
+  staticData: { footerPrompt: "requestCollection" },
 });
 
 function PlacesPage() {

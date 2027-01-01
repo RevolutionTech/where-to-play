@@ -7,7 +7,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const admin = { id: "33333333-3333-4333-8333-333333333333", email: "admin@example.com" };
+const admin = {
+  id: "33333333-3333-4333-8333-333333333333",
+  email: "admin@example.com",
+  name: null,
+};
 
 const publicCollection = {
   slug: "kublacon",

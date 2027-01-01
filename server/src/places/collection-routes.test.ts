@@ -1,0 +1,384 @@
+import { sql } from "drizzle-orm";
+import { SignJWT } from "jose";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../app";
+import { createAccessTokenVerifierFromEnvironment } from "../auth/access-token-from-environment";
+import { BggClient } from "../bgg/client";
+import { createDatabase } from "../db/client";
+import { collectionGames, collections, gameNames, games } from "../db/schema";
+import { testDatabaseUrl } from "../test/database";
+
+const db = createDatabase(testDatabaseUrl());
+
+const JWT_SECRET = "test-secret-with-at-least-32-characters";
+const ADMIN = "abcdefab-cdef-4abc-8def-abcdefabcdef";
+const ALICE = "11111111-1111-4111-8111-111111111111";
+
+const PRIVATE_NO_STORE = "private, no-store";
+const PUBLIC_CACHE = "public, max-age=300, s-maxage=3600";
+
+/** Fails each request, so that a test fails when a route asks BGG. */
+const noBgg = (async () => {
+  throw new Error("The collection routes must not ask BGG.");
+}) as typeof fetch;
+
+const app = createApp({
+  db,
+  bgg: new BggClient({ apiToken: "test-token", fetch: noBgg }),
+  verifyAccessToken: createAccessTokenVerifierFromEnvironment({ SUPABASE_JWT_SECRET: JWT_SECRET }),
+  adminUserIds: new Set([ADMIN]),
+});
+
+async function asUser(userId: string) {
+  const token = await new SignJWT({ role: "authenticated" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(userId)
+    .setAudience("authenticated")
+    .setExpirationTime("1h")
+    .sign(new TextEncoder().encode(JWT_SECRET));
+  return { headers: { Authorization: `Bearer ${token}` } };
+}
+
+afterAll(async () => {
+  await db.$client.end();
+});
+
+const CATAN = 13;
+const SEAFARERS = 325;
+const AZUL = 230802;
+const BRASS = 28720;
+const MYSTERY = 500;
+
+// The parlour owns all games. Nothing is known about "mystery game" but its name.
+beforeEach(async () => {
+  await db.execute(sql`TRUNCATE ${collections}, ${games} RESTART IDENTITY CASCADE`);
+  const [parlour, , secretShelf] = await db
+    .insert(collections)
+    .values([
+      {
+        slug: "parlour",
+        name: "The Game Parlour",
+        kind: "cafe",
+        websiteUrl: "https://gameparlour.example",
+        location: "San Francisco, CA",
+        lastImportedAt: new Date("2026-12-28T12:00:00Z"),
+        sourceKind: "bgg_collection",
+        sourceConfig: { username: "parlour" },
+      },
+      {
+        slug: "empty-hall",
+        name: "Empty Hall",
+        kind: "convention",
+        sourceKind: "bgg_collection",
+        sourceConfig: { username: "hall" },
+      },
+      {
+        slug: "secret-shelf",
+        name: "Secret Shelf",
+        kind: "individual",
+        isPrivate: true,
+        sourceKind: "bgg_collection",
+        sourceConfig: { username: "secret" },
+      },
+    ])
+    .returning();
+  if (!parlour || !secretShelf) throw new Error("Could not add the collections.");
+  await db.insert(games).values([
+    {
+      bggId: CATAN,
+      name: "Catan",
+      type: "base_game",
+      yearPublished: 1995,
+      thumbnailUrl: "https://images.example/catan.jpg",
+      minPlayers: 3,
+      maxPlayers: 4,
+      minPlaytimeMinutes: 60,
+      maxPlaytimeMinutes: 120,
+      bggRating: 7.1,
+    },
+    {
+      bggId: SEAFARERS,
+      name: "Catan: Seafarers",
+      type: "expansion",
+      minPlayers: 3,
+      maxPlayers: 4,
+      maxPlaytimeMinutes: 90,
+      bggRating: 6.9,
+    },
+    {
+      bggId: AZUL,
+      name: "azul",
+      type: "base_game",
+      minPlayers: 2,
+      maxPlayers: 4,
+      maxPlaytimeMinutes: 45,
+      bggRating: 7.7,
+    },
+    {
+      bggId: BRASS,
+      name: "Brass",
+      type: "base_game",
+      minPlayers: 2,
+      maxPlayers: 4,
+      maxPlaytimeMinutes: 180,
+      bggRating: 7.7,
+    },
+    { bggId: MYSTERY, name: "Mystery Game" },
+  ]);
+  await db.insert(gameNames).values([
+    { bggId: CATAN, name: "Catan" },
+    { bggId: CATAN, name: "The Settlers of Catan" },
+    { bggId: CATAN, name: "Die Siedler von Catan" },
+    { bggId: SEAFARERS, name: "Catan: Seafarers" },
+    { bggId: AZUL, name: "azul" },
+    { bggId: BRASS, name: "Brass" },
+  ]);
+  await db.insert(collectionGames).values([
+    ...[CATAN, SEAFARERS, AZUL, BRASS, MYSTERY].map((bggId) => ({
+      collectionId: parlour.id,
+      bggId,
+    })),
+    { collectionId: secretShelf.id, bggId: CATAN },
+  ]);
+});
+
+async function listGames(query = "", slug = "parlour") {
+  const response = await app.request(`/api/places/${slug}/games${query}`, await asUser(ALICE));
+  expect(response.status).toBe(200);
+  return (await response.json()) as { results: { bggId: number }[]; total: number };
+}
+
+async function listedIds(query = "") {
+  const { results } = await listGames(query);
+  return results.map((game) => game.bggId);
+}
+
+describe("GET /api/places/:slug", () => {
+  it("gives the collection with its last import and its counts", async () => {
+    const response = await app.request("/api/places/parlour");
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe(PUBLIC_CACHE);
+    expect(await response.json()).toEqual({
+      slug: "parlour",
+      name: "The Game Parlour",
+      kind: "cafe",
+      websiteUrl: "https://gameparlour.example",
+      location: "San Francisco, CA",
+      isPrivate: false,
+      lastImportedAt: "2026-12-28T12:00:00.000Z",
+      gameCount: 4,
+      expansionCount: 1,
+    });
+  });
+
+  it("gives zero counts and no date for a collection that was never imported", async () => {
+    const response = await app.request("/api/places/empty-hall");
+
+    expect(await response.json()).toMatchObject({
+      lastImportedAt: null,
+      gameCount: 0,
+      expansionCount: 0,
+    });
+  });
+
+  it("answers the same for an unknown collection and a private one", async () => {
+    const unknown = await app.request("/api/places/nowhere");
+    const hidden = await app.request("/api/places/secret-shelf", await asUser(ADMIN));
+
+    expect(unknown.status).toBe(404);
+    expect(hidden.status).toBe(404);
+    expect(await unknown.json()).toEqual({ error: "Collection not found." });
+    expect(await hidden.json()).toEqual({ error: "Collection not found." });
+    expect(unknown.headers.get("Cache-Control")).toBeNull();
+    expect(hidden.headers.get("Cache-Control")).toBeNull();
+  });
+});
+
+describe("GET /api/places/:slug/games", () => {
+  it("refuses a request with no token", async () => {
+    const response = await app.request("/api/places/parlour/games");
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get("Cache-Control")).toBe(PRIVATE_NO_STORE);
+    expect(await response.text()).not.toContain("Catan");
+  });
+
+  it("gives the games with their details, and lets no cache keep them", async () => {
+    const response = await app.request("/api/places/parlour/games?q=siedler", await asUser(ALICE));
+
+    expect(response.headers.get("Cache-Control")).toBe(PRIVATE_NO_STORE);
+    expect(await response.json()).toEqual({
+      total: 1,
+      page: 1,
+      pageSize: 20,
+      results: [
+        {
+          bggId: CATAN,
+          name: "Catan",
+          yearPublished: 1995,
+          isExpansion: false,
+          thumbnailUrl: "https://images.example/catan.jpg",
+          minPlayers: 3,
+          maxPlayers: 4,
+          minPlaytimeMinutes: 60,
+          maxPlaytimeMinutes: 120,
+          bggRating: 7.1,
+        },
+      ],
+    });
+  });
+
+  it("answers the same for an unknown collection and a private one", async () => {
+    const unknown = await app.request("/api/places/nowhere/games", await asUser(ALICE));
+    const hidden = await app.request("/api/places/secret-shelf/games", await asUser(ALICE));
+
+    expect(unknown.status).toBe(404);
+    expect(hidden.status).toBe(404);
+    expect(await unknown.json()).toEqual({ error: "Collection not found." });
+    expect(await hidden.json()).toEqual({ error: "Collection not found." });
+    expect(unknown.headers.get("Cache-Control")).toBe(PRIVATE_NO_STORE);
+    expect(hidden.headers.get("Cache-Control")).toBe(PRIVATE_NO_STORE);
+  });
+
+  it("sorts by name without regard to capital letters, and leaves out expansions", async () => {
+    expect(await listedIds()).toEqual([AZUL, BRASS, CATAN, MYSTERY]);
+  });
+
+  it("includes expansions when asked", async () => {
+    const { results, total } = await listGames("?expansions=true");
+
+    expect(total).toBe(5);
+    expect(results).toMatchObject([
+      { bggId: AZUL },
+      { bggId: BRASS },
+      { bggId: CATAN },
+      { bggId: SEAFARERS, isExpansion: true },
+      { bggId: MYSTERY, isExpansion: false },
+    ]);
+  });
+
+  it("sorts by rating, with equal ratings by BGG ID and no rating last", async () => {
+    expect(await listedIds("?sort=rating")).toEqual([BRASS, AZUL, CATAN, MYSTERY]);
+  });
+
+  it("lists a game once when several of its names match", async () => {
+    const { results, total } = await listGames("?q=catan");
+
+    expect(total).toBe(1);
+    expect(results).toMatchObject([{ bggId: CATAN }]);
+  });
+
+  it("matches a name whatever the capital letters and punctuation", async () => {
+    expect(await listedIds("?q=%20CATAN-seafarers%20&expansions=true")).toEqual([SEAFARERS]);
+  });
+
+  it("finds a game by its own name when it has no stored names", async () => {
+    expect(await listedIds("?q=mystery")).toEqual([MYSTERY]);
+  });
+
+  it("matches nothing for a text with no letters and no digits", async () => {
+    expect(await listGames("?q=!!!")).toMatchObject({ total: 0, results: [] });
+  });
+
+  it("keeps all games for an empty search text", async () => {
+    expect(await listedIds("?q=%20%20")).toEqual([AZUL, BRASS, CATAN, MYSTERY]);
+  });
+
+  it.each([
+    [2, [AZUL, BRASS]],
+    [3, [AZUL, BRASS, CATAN]],
+    [4, [AZUL, BRASS, CATAN]],
+    [5, []],
+    [2_147_483_647, []],
+  ])("keeps the games for %i players", async (players, bggIds) => {
+    expect(await listedIds(`?players=${players}`)).toEqual(bggIds);
+  });
+
+  it.each([
+    [44, []],
+    [45, [AZUL]],
+    [120, [AZUL, CATAN]],
+    [2_147_483_647, [AZUL, BRASS, CATAN]],
+  ])("keeps the games that take %i minutes at most", async (minutes, bggIds) => {
+    expect(await listedIds(`?maxPlaytime=${minutes}`)).toEqual(bggIds);
+  });
+
+  it("gives each game on one page only when the sort values are equal", async () => {
+    const copies = Array.from({ length: 25 }, (_, index) => ({
+      bggId: 1000 + index,
+      name: "Same Name",
+    }));
+    await db.insert(games).values([...copies].reverse());
+    const [hall] = await db
+      .select()
+      .from(collections)
+      .where(sql`${collections.slug} = 'empty-hall'`);
+    if (!hall) throw new Error("There is no empty hall.");
+    await db
+      .insert(collectionGames)
+      .values(copies.map(({ bggId }) => ({ collectionId: hall.id, bggId })));
+
+    const first = await listGames("", "empty-hall");
+    const second = await listGames("?page=2", "empty-hall");
+
+    expect(first).toMatchObject({ total: 25, page: 1, pageSize: 20 });
+    expect(second).toMatchObject({ total: 25, page: 2, pageSize: 20 });
+    expect([...first.results, ...second.results].map((game) => game.bggId)).toEqual(
+      copies.map((game) => game.bggId),
+    );
+  });
+
+  it("gives an empty page after the last page", async () => {
+    expect(await listGames("?page=2147483647")).toMatchObject({ total: 4, results: [] });
+  });
+
+  it.each([
+    "players=0",
+    "players=1.5",
+    "players=many",
+    "players=",
+    "players=2147483648",
+    "maxPlaytime=-5",
+    "maxPlaytime=2147483648",
+    "page=0",
+    "page=2147483648",
+    "sort=year",
+    "expansions=yes",
+    "q=a&q=b",
+  ])("refuses %s", async (query) => {
+    const response = await app.request(`/api/places/parlour/games?${query}`, await asUser(ALICE));
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe(PRIVATE_NO_STORE);
+  });
+});
+
+describe("the admin routes of a collection", () => {
+  it.each(["/api/admin/places/secret-shelf", "/api/admin/places/secret-shelf/games"])(
+    "give a private collection from %s, and let no cache keep it",
+    async (path) => {
+      const response = await app.request(path, await asUser(ADMIN));
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe(PRIVATE_NO_STORE);
+    },
+  );
+
+  it("list the games of a private collection", async () => {
+    const response = await app.request("/api/admin/places/secret-shelf/games", await asUser(ADMIN));
+
+    expect(await response.json()).toMatchObject({ total: 1, results: [{ bggId: CATAN }] });
+  });
+
+  it.each(["/api/admin/places/secret-shelf", "/api/admin/places/secret-shelf/games"])(
+    "refuse %s for a user who is not an admin",
+    async (path) => {
+      const response = await app.request(path, await asUser(ALICE));
+
+      expect(response.status).toBe(403);
+      expect(response.headers.get("Cache-Control")).toBe(PRIVATE_NO_STORE);
+      expect(await response.text()).not.toContain("Secret Shelf");
+    },
+  );
+});

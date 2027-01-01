@@ -16,8 +16,11 @@ declare module "@tanstack/react-router" {
     router: ReturnType<typeof createAppRouter>;
   }
   interface StaticDataRouteOption {
-    /** The footer asks for missing places on pages that list places. */
-    showsCollectionRequest?: boolean;
+    /**
+     * What the footer asks: for missing places on pages that list places, or for errors on the
+     * page of one collection.
+     */
+    footerPrompt?: "requestCollection" | "reportOutdatedCollection";
   }
 }
 

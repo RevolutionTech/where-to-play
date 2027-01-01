@@ -10,18 +10,14 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as PlacesRouteImport } from './routes/places'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as GamesBggIdRouteImport } from './routes/games/$bggId'
+import { Route as PlacesIndexRouteImport } from './routes/places/index'
+import { Route as PlacesSlugRouteImport } from './routes/places/$slug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PlacesRoute = PlacesRouteImport.update({
-  id: '/places',
-  path: '/places',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -34,39 +30,59 @@ const GamesBggIdRoute = GamesBggIdRouteImport.update({
   path: '/games/$bggId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlacesIndexRoute = PlacesIndexRouteImport.update({
+  id: '/places/',
+  path: '/places/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlacesSlugRoute = PlacesSlugRouteImport.update({
+  id: '/places/$slug',
+  path: '/places/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/places': typeof PlacesRoute
   '/privacy': typeof PrivacyRoute
   '/games/$bggId': typeof GamesBggIdRoute
+  '/places/$slug': typeof PlacesSlugRoute
+  '/places/': typeof PlacesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/places': typeof PlacesRoute
   '/privacy': typeof PrivacyRoute
   '/games/$bggId': typeof GamesBggIdRoute
+  '/places/$slug': typeof PlacesSlugRoute
+  '/places': typeof PlacesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/places': typeof PlacesRoute
   '/privacy': typeof PrivacyRoute
   '/games/$bggId': typeof GamesBggIdRoute
+  '/places/$slug': typeof PlacesSlugRoute
+  '/places/': typeof PlacesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/places' | '/privacy' | '/games/$bggId'
+  fullPaths: '/' | '/privacy' | '/games/$bggId' | '/places/$slug' | '/places/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/places' | '/privacy' | '/games/$bggId'
-  id: '__root__' | '/' | '/places' | '/privacy' | '/games/$bggId'
+  to: '/' | '/privacy' | '/games/$bggId' | '/places/$slug' | '/places'
+  id:
+    | '__root__'
+    | '/'
+    | '/privacy'
+    | '/games/$bggId'
+    | '/places/$slug'
+    | '/places/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  PlacesRoute: typeof PlacesRoute
   PrivacyRoute: typeof PrivacyRoute
   GamesBggIdRoute: typeof GamesBggIdRoute
+  PlacesSlugRoute: typeof PlacesSlugRoute
+  PlacesIndexRoute: typeof PlacesIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -76,13 +92,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/places': {
-      id: '/places'
-      path: '/places'
-      fullPath: '/places'
-      preLoaderRoute: typeof PlacesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -99,14 +108,29 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GamesBggIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/places/': {
+      id: '/places/'
+      path: '/places'
+      fullPath: '/places/'
+      preLoaderRoute: typeof PlacesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/places/$slug': {
+      id: '/places/$slug'
+      path: '/places/$slug'
+      fullPath: '/places/$slug'
+      preLoaderRoute: typeof PlacesSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  PlacesRoute: PlacesRoute,
   PrivacyRoute: PrivacyRoute,
   GamesBggIdRoute: GamesBggIdRoute,
+  PlacesSlugRoute: PlacesSlugRoute,
+  PlacesIndexRoute: PlacesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

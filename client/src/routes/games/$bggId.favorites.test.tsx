@@ -8,7 +8,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const bob = { id: "22222222-2222-4222-8222-222222222222", email: "bob@example.com" };
+const bob = { id: "22222222-2222-4222-8222-222222222222", email: "bob@example.com", name: null };
 
 const catan = {
   bggId: 13,

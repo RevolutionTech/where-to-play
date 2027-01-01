@@ -21,7 +21,7 @@ Browser ──> Supabase Auth (Google)     only to sign in and get an access tok
 Browser ──/api/me/favorites + token──> server ──> PostgreSQL
 ```
 
-The server checks the token and reads the favorites of that user only. No cache keeps these responses. The `/api/games` and `/api/places` responses are the same for every user. See [0024](decisions/0024-sign-in-and-favorites.md).
+The server checks the token and reads the favorites of that user only. No cache keeps these responses. The `/api/games` and `/api/places` responses are the same for every user, and a shared cache keeps them, except for the games of a collection (see below). See [0024](decisions/0024-sign-in-and-favorites.md).
 
 An admin also sees private collections. The client asks `/api/me` whether the user is an admin, and then uses the routes under `/api/admin`. No cache keeps these responses. See [0025](decisions/0025-admin-private-collections.md).
 
@@ -49,6 +49,10 @@ The game page reads a game from the database when the database has the full deta
 ## Places Page
 
 The places page (`/places`) lists the public collections and the digital platforms from the database. For an admin, it also lists the private collections. A user adds and removes favorites there.
+
+## Collection Page
+
+The collection page (`/places/$slug`) shows one collection and the date of its last import. Signed-in users also get its games from the database, with a search, filters, a sort, and pages. The server needs a token for this list, and no cache keeps it. The footer of the page links to a Google Form to report old data. See [0026](decisions/0026-collection-page.md).
 
 ## Collection Importer
 

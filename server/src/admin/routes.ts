@@ -25,6 +25,6 @@ export function createAdminRoutes({ db, bgg, verifyAccessToken, adminUserIds }: 
       .use(createSignedInOnly(verifyAccessToken))
       .use(createAdminOnly(adminUserIds))
       .route("/games", createGamesRoutes({ db, bgg, visibility: "all" }))
-      .route("/places", createPlacesRoutes({ db, visibility: "all" }))
+      .route("/places", createPlacesRoutes({ db, verifyAccessToken, visibility: "all" }))
   );
 }
