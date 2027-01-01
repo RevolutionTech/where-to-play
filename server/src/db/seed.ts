@@ -1,6 +1,13 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "./client";
-import { collectionGames, collections, favoriteDigitalPlatforms, gameNames, games } from "./schema";
+import {
+  bggAccounts,
+  collectionGames,
+  collections,
+  favoriteDigitalPlatforms,
+  gameNames,
+  games,
+} from "./schema";
 
 type SampleGame = {
   name: string;
@@ -94,7 +101,7 @@ export async function seedDatabase(db: Database) {
   await db.transaction(async (tx) => {
     // CASCADE also empties the other tables in "bgg" that refer to games.
     await tx.execute(
-      sql`TRUNCATE ${collectionGames}, ${collections}, ${favoriteDigitalPlatforms}, ${gameNames}, ${games} RESTART IDENTITY CASCADE`,
+      sql`TRUNCATE ${bggAccounts}, ${collectionGames}, ${collections}, ${favoriteDigitalPlatforms}, ${gameNames}, ${games} RESTART IDENTITY CASCADE`,
     );
 
     await tx

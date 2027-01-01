@@ -183,6 +183,13 @@
       "when": 1798768961195,
       "tag": "0025_collection_import_date_and_game_thumbnail",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798770645688,
+      "tag": "0026_bgg_accounts",
+      "breakpoints": true
     }
   ]
 }

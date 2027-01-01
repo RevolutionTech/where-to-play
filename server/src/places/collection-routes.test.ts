@@ -1,11 +1,18 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { SignJWT } from "jose";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { createAccessTokenVerifierFromEnvironment } from "../auth/access-token-from-environment";
 import { BggClient } from "../bgg/client";
 import { createDatabase } from "../db/client";
-import { collectionGames, collections, gameNames, games } from "../db/schema";
+import {
+  bggAccounts,
+  collectionGames,
+  collections,
+  gameNames,
+  games,
+  wantToPlayGames,
+} from "../db/schema";
 import { testDatabaseUrl } from "../test/database";
 
 const db = createDatabase(testDatabaseUrl());
@@ -52,6 +59,7 @@ const MYSTERY = 500;
 // The parlour owns all games. Nothing is known about "mystery game" but its name.
 beforeEach(async () => {
   await db.execute(sql`TRUNCATE ${collections}, ${games} RESTART IDENTITY CASCADE`);
+  await db.execute(sql`TRUNCATE ${bggAccounts} CASCADE`);
   const [parlour, , secretShelf] = await db
     .insert(collections)
     .values([
@@ -381,4 +389,101 @@ describe("the admin routes of a collection", () => {
       expect(await response.text()).not.toContain("Secret Shelf");
     },
   );
+});
+
+/** A game that is on a list, but that we do not store. */
+const UNKNOWN_GAME = 999_999;
+
+const BOB = "22222222-2222-4222-8222-222222222222";
+
+async function linkList(userId: string, bggIds: number[]) {
+  await db.insert(bggAccounts).values({ userId, username: "meeple", syncedAt: new Date() });
+  if (bggIds.length === 0) return;
+  await db.insert(wantToPlayGames).values(bggIds.map((bggId) => ({ userId, bggId })));
+}
+
+const idsOf = (page: { results: { bggId: number }[] }) => page.results.map((game) => game.bggId);
+
+describe("the Want to Play filter", () => {
+  it("keeps only the games on the list of the user", async () => {
+    await linkList(ALICE, [CATAN, BRASS, UNKNOWN_GAME]);
+    await linkList(BOB, [AZUL]);
+
+    const page = await listGames("?wantToPlay=true");
+
+    expect(idsOf(page)).toEqual([BRASS, CATAN]);
+    expect(page.total).toBe(2);
+  });
+
+  it("keeps each game when it is off", async () => {
+    await linkList(ALICE, [CATAN]);
+
+    const page = await listGames("?wantToPlay=false");
+
+    expect(page.total).toBe(4);
+  });
+
+  it("works together with the other filters", async () => {
+    await linkList(ALICE, [CATAN, SEAFARERS, AZUL]);
+
+    expect(idsOf(await listGames("?wantToPlay=true&players=2"))).toEqual([AZUL]);
+    expect(idsOf(await listGames("?wantToPlay=true&expansions=true&q=catan"))).toEqual([
+      CATAN,
+      SEAFARERS,
+    ]);
+  });
+
+  it("counts only the games on the list across the pages", async () => {
+    const bggIds = Array.from({ length: 30 }, (_, index) => 1000 + index);
+    await db.insert(games).values(bggIds.map((bggId) => ({ bggId, name: `Game ${bggId}` })));
+    const [parlour] = await db.select().from(collections).where(eq(collections.slug, "parlour"));
+    await db
+      .insert(collectionGames)
+      .values(bggIds.map((bggId) => ({ collectionId: parlour?.id ?? 0, bggId })));
+    await linkList(ALICE, bggIds.slice(0, 25));
+
+    const page = await listGames("?wantToPlay=true&page=2");
+
+    expect(page.total).toBe(25);
+    expect(page.results).toHaveLength(5);
+  });
+
+  it("answers 409 without a linked account", async () => {
+    await linkList(BOB, [CATAN]);
+
+    const response = await app.request(
+      "/api/places/parlour/games?wantToPlay=true",
+      await asUser(ALICE),
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "Link a BoardGameGeek account first." });
+    expect(response.headers.get("Cache-Control")).toBe(PRIVATE_NO_STORE);
+  });
+
+  it("matches nothing when the list is empty", async () => {
+    await linkList(ALICE, []);
+
+    expect((await listGames("?wantToPlay=true")).total).toBe(0);
+  });
+
+  it("refuses a value that is not true or false", async () => {
+    const response = await app.request(
+      "/api/places/parlour/games?wantToPlay=yes",
+      await asUser(ALICE),
+    );
+
+    expect(response.status).toBe(400);
+  });
+
+  it("works for an admin on a private collection", async () => {
+    await linkList(ADMIN, [CATAN]);
+
+    const response = await app.request(
+      "/api/admin/places/secret-shelf/games?wantToPlay=true",
+      await asUser(ADMIN),
+    );
+
+    expect(await response.json()).toMatchObject({ total: 1, results: [{ bggId: CATAN }] });
+  });
 });

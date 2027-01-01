@@ -3,6 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import type { InferResponseType } from "hono/client";
 import { ExternalLink } from "lucide-react";
 import { useState } from "react";
+import { BggAccountDialog } from "@/components/bgg-account-dialog";
 import { CollectionFacts, FavoritePlaces } from "@/components/favorite-places";
 import { FilterSwitch } from "@/components/filter-switch";
 import { GameRow, GameRowsSkeleton } from "@/components/game-row";
@@ -16,10 +17,14 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useWantToPlayRefresh, WantToPlayStatus } from "@/components/want-to-play";
 import { accountQueryKey, useAdminCheck } from "@/lib/admin";
 import { apiClient } from "@/lib/api";
 import type { Auth } from "@/lib/auth";
+import { useBggAccount } from "@/lib/bgg-account";
 import { type Collection, useCollection } from "@/lib/collection";
+import { countOf } from "@/lib/count-of";
+import { formatDate } from "@/lib/format-date";
 import { formatRange } from "@/lib/format-range";
 import { sendAsUser } from "@/lib/send-as-user";
 
@@ -28,6 +33,7 @@ type CollectionSearch = {
   expansions?: true;
   players?: number;
   maxPlaytime?: number;
+  wantToPlay?: true;
   sort?: "rating";
   page?: number;
 };
@@ -50,6 +56,7 @@ export const Route = createFileRoute("/places/$slug")({
     expansions: search.expansions === true || search.expansions === "true" ? true : undefined,
     players: wholeNumber(search.players, 1),
     maxPlaytime: wholeNumber(search.maxPlaytime, 1),
+    wantToPlay: search.wantToPlay === true || search.wantToPlay === "true" ? true : undefined,
     sort: search.sort === "rating" ? "rating" : undefined,
     page: wholeNumber(search.page, 2),
   }),
@@ -123,18 +130,6 @@ function CollectionHeader({ slug, collection }: { slug: string; collection: Coll
   );
 }
 
-function countOf(count: number, noun: string) {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
-
-function formatDate(isoDate: string) {
-  return new Date(isoDate).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-}
-
 function GameList({ slug, collection }: { slug: string; collection: Collection }) {
   const session = useSession();
 
@@ -178,6 +173,12 @@ function SignedInGameList({ slug, auth, userId }: { slug: string; auth: Auth; us
   const navigate = useNavigate({ from: Route.fullPath });
   const { admin, isSettled } = useAdminCheck();
   const page = search.page ?? 1;
+  const wantToPlay = search.wantToPlay === true;
+  const account = useBggAccount(auth, userId);
+  // Undefined while the account loads.
+  const bggAccount = account.data?.account;
+  const listRefresh = useWantToPlayRefresh(auth, userId, (wantToPlay && bggAccount) || null);
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false);
 
   // Each change of a filter starts at the first page again.
   const setFilter = (filter: Partial<CollectionSearch>, options?: { replace: boolean }) =>
@@ -195,6 +196,8 @@ function SignedInGameList({ slug, auth, userId }: { slug: string; auth: Auth; us
       search.players,
       search.maxPlaytime,
       search.sort,
+      // A new list on the server can match other games.
+      wantToPlay ? bggAccount?.syncedAt : false,
       page,
     ],
     queryFn: async () => {
@@ -205,6 +208,7 @@ function SignedInGameList({ slug, auth, userId }: { slug: string; auth: Auth; us
           expansions: search.expansions,
           players: search.players,
           maxPlaytime: search.maxPlaytime,
+          wantToPlay: search.wantToPlay,
           sort: search.sort,
           page,
         },
@@ -217,7 +221,8 @@ function SignedInGameList({ slug, auth, userId }: { slug: string; auth: Auth; us
       return (await response.json()) as GamesResponse;
     },
     // Only an admin's URL has a private collection, so wait until we know which URL to use.
-    enabled: isSettled,
+    // The server refuses the filter while no account is linked.
+    enabled: isSettled && (!wantToPlay || Boolean(bggAccount)),
     // Keeps the last games on the screen while the next ones of the same collection load.
     placeholderData: (previousData, previousQuery) =>
       collectionKey.every((part, index) => previousQuery?.queryKey[index] === part)
@@ -268,16 +273,55 @@ function SignedInGameList({ slug, auth, userId }: { slug: string; auth: Auth; us
           checked={search.expansions === true}
           onCheckedChange={(checked) => setFilter({ expansions: checked || undefined })}
         />
+        <FilterSwitch
+          id="want-to-play"
+          label="Want to Play"
+          checked={wantToPlay}
+          onCheckedChange={(checked) => {
+            if (checked && bggAccount === null) setLinkDialogOpen(true);
+            else setFilter({ wantToPlay: checked || undefined });
+          }}
+        />
       </div>
+      <BggAccountDialog
+        auth={auth}
+        userId={userId}
+        open={linkDialogOpen}
+        onOpenChange={setLinkDialogOpen}
+        onLinked={() => {
+          setLinkDialogOpen(false);
+          setFilter({ wantToPlay: true });
+        }}
+      />
+      {wantToPlay && bggAccount ? (
+        <WantToPlayStatus account={bggAccount} refresh={listRefresh} />
+      ) : null}
 
-      {games.isPending ? (
+      {wantToPlay && bggAccount === null ? (
+        <div className="flex flex-col items-center gap-3 rounded-xl border px-4 py-8 text-center">
+          <p>Link your BoardGameGeek account to see the games that you want to play.</p>
+          <Button size="lg" onClick={() => setLinkDialogOpen(true)}>
+            Link BoardGameGeek account
+          </Button>
+        </div>
+      ) : wantToPlay && !bggAccount && account.isError ? (
+        <p role="alert" className="text-destructive">
+          Your BoardGameGeek account did not load. Reload the page to try again.
+        </p>
+      ) : games.isPending ? (
         <GameRowsSkeleton label="Loading games" />
       ) : games.isError ? (
         <p role="alert" className="text-destructive">
           The games did not load. Reload the page to try again.
         </p>
       ) : games.data.total === 0 ? (
-        <p className="text-muted-foreground">No games match these filters.</p>
+        <p className="text-muted-foreground">
+          {wantToPlay
+            ? `No games here match your Want to Play list and filters.${
+                search.expansions ? "" : " Expansions are hidden."
+              }`
+            : "No games match these filters."}
+        </p>
       ) : (
         <section className="flex flex-col gap-4" aria-busy={games.isPlaceholderData}>
           <p className="text-sm text-muted-foreground">{countOf(games.data.total, "result")}</p>

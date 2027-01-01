@@ -70,6 +70,23 @@ function thingXml(bggIds: number[]) {
   return `<items>${items.join("")}</items>`;
 }
 
+/** The "Want to Play" list of each user that the fake knows, by username. */
+const wantToPlayLists: Record<string, number[]> = {
+  // Catan and Azul, and a game that no collection has.
+  "e2e-player": [13, 230802, 999999],
+};
+const preparedUsernames = new Set<string>();
+
+function wantToPlayXml(bggIds: number[]) {
+  const items = bggIds.map(
+    (bggId) => `<item objecttype="thing" objectid="${bggId}"><name>Game ${bggId}</name></item>`,
+  );
+  return `<items totalitems="${items.length}">${items.join("")}</items>`;
+}
+
+const invalidUsernameXml =
+  "<errors><error><message>Invalid username specified</message></error></errors>";
+
 const placeholderImage =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#ccc"/></svg>';
 
@@ -78,6 +95,18 @@ createServer((request, response) => {
   if (url.pathname === "/xmlapi2/search") {
     response.writeHead(200, { "Content-Type": "text/xml" });
     response.end(searchXml(url.searchParams.get("query") ?? ""));
+  } else if (url.pathname === "/xmlapi2/collection" && url.searchParams.get("wanttoplay")) {
+    const username = (url.searchParams.get("username") ?? "").toLowerCase();
+    const list = wantToPlayLists[username];
+    // Like the real BGG, answer 202 to the first request while the list is prepared.
+    if (list && !preparedUsernames.has(username)) {
+      preparedUsernames.add(username);
+      response.writeHead(202);
+      response.end();
+      return;
+    }
+    response.writeHead(200, { "Content-Type": "text/xml" });
+    response.end(list ? wantToPlayXml(list) : invalidUsernameXml);
   } else if (url.pathname === "/xmlapi2/thing") {
     response.writeHead(200, { "Content-Type": "text/xml" });
     response.end(thingXml((url.searchParams.get("id") ?? "").split(",").map(Number)));

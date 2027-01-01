@@ -16,6 +16,7 @@ The app has a React SPA (`client/`) and an API server (`server/`). The server re
   - `src/lib/api.ts`: typed API client (Hono RPC). It imports `AppType` from the server.
   - `src/lib/collection.ts`: reads one collection, for its page and for the footer of that page.
   - `src/lib/admin.ts`: tells the pages to use the admin routes. It also has the rules for the query keys of admin data, so that this data leaves the screen on sign-out.
+  - `src/lib/bgg-account.ts`: the linked BoardGameGeek account. It asks the server again while BGG prepares a list.
   - `src/lib/auth.ts`: sign-in with Supabase Auth. It returns null when the `VITE_SUPABASE_` variables in `client/.env.example` are not set, and the site then has no sign-in. Tests pass a fake (`src/test/fake-auth.ts`). See `docs/decisions/0024-sign-in-and-favorites.md`.
 - `server/`: Hono API server. All routes are under `/api`.
   - `src/app.ts`: `createApp({ db, bgg, verifyAccessToken, adminUserIds })` builds the app. It must not use Node-only APIs, so it can run on serverless runtimes. Each entry point creates the database client, the BGG client, and the token check, reads the admin user IDs, and passes them in, so tests can control them.
@@ -23,6 +24,7 @@ The app has a React SPA (`client/`) and an API server (`server/`). The server re
   - `src/auth/`: checks Supabase access tokens, and checks for an admin.
   - `src/admin/routes.ts`: the games and places routes under `/api/admin`, which include private collections. `src/me/routes.ts` tells the client whether the user is an admin. The public routes must never show a private collection, whatever the token, because a shared cache keeps their responses. `createGamesRoutes` and `createPlacesRoutes` need a `visibility` setting. See `docs/decisions/0025-admin-private-collections.md`.
   - `src/favorites/routes.ts`: the favorites of the signed-in user, under `/api/me/favorites`. Filter every query by the user ID from the token. Never add user data to `/api/games`, because a shared cache keeps those responses. See `docs/decisions/0024-sign-in-and-favorites.md`.
+  - `src/bgg-account/`: the BoardGameGeek account of the signed-in user and the copy of its "Want to Play" list, under `/api/me/bgg-account`. `routes.ts` asks BGG, and `accounts.ts` has the queries. Filter every query by the user ID from the token. Never put a username in a log. The `wantToPlay` filter is in `src/places/routes.ts`. See `docs/decisions/0027-bgg-account-link.md`.
   - `src/places/routes.ts`: the list of collections and digital platforms, each collection, and the games of a collection. The games route needs a token, and no cache keeps its answers. See `docs/decisions/0026-collection-page.md`.
   - `src/bgg/client.ts`: the BGG API client. The server and the importer both use it.
   - `src/server.ts`: Node entry point for local development.
