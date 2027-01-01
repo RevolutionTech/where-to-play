@@ -18,7 +18,7 @@ How the server knows who is an admin:
 
 - **`ADMIN_USER_IDS` holds the Supabase user IDs of the admins, with commas between them.** When it is empty or missing, there is no admin.
 - **The server compares it with the user ID from the verified token.** A user ID never comes from the request.
-- **Admins have their own URLs: `/api/admin/games`, `/api/admin/games/:bggId`, and `/api/admin/places`.** A shared CDN cache keeps the answers of the public URLs and gives them to every user. So a public URL must never choose its answer from a token.
+- **Admins have their own URLs: `/api/admin/games`, `/api/admin/games/:bggId`, and `/api/admin/places`, which also has the routes of each collection ([0026](0026-collection-page.md)).** A shared CDN cache keeps the answers of the public URLs and gives them to every user. So a public URL must never choose its answer from a token.
 - **The admin URLs answer 401 without a token and 403 to other users.** No cache keeps their answers.
 - **`GET /api/me` says whether the signed-in user is an admin.** The client uses the admin URLs only after a yes. Until then, it uses the public URLs, so other users do not wait.
 - **An admin can make a private collection a favorite.**

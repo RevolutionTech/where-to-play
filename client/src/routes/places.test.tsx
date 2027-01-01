@@ -71,6 +71,24 @@ describe("places page", () => {
     ]);
   });
 
+  it("links each collection to its page, and not to its website", async () => {
+    stubServer();
+
+    renderApp("/places");
+
+    await screen.findByRole("heading", { level: 2, name: "Collections" });
+    expect(screen.getByRole("link", { name: "KublaCon" })).toHaveAttribute(
+      "href",
+      "/places/kublacon",
+    );
+    expect(screen.getByRole("link", { name: "The Game Parlour" })).toHaveAttribute(
+      "href",
+      "/places/parlour",
+    );
+    const links = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(links).not.toContain("https://gameparlour.example");
+  });
+
   it("shows favorites first in each list", async () => {
     stubServer({ collectionSlugs: ["parlour"], digitalPlatformIds: [77349] });
 

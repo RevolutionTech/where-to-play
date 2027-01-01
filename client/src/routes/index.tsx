@@ -1,15 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import type { InferResponseType } from "hono/client";
-import { Dices, Search } from "lucide-react";
-import { useEffect, useState } from "react";
 import { AccountControl } from "@/components/account-control";
+import { FilterSwitch } from "@/components/filter-switch";
+import { GameRow, GameRowsSkeleton } from "@/components/game-row";
+import { PageButtons } from "@/components/page-buttons";
+import { SearchInput } from "@/components/search-input";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
 import { mayKeepData, pageQueryKey, useAdmin } from "@/lib/admin";
 import { apiClient } from "@/lib/api";
 import { RequestFailedError, sendAsUser } from "@/lib/send-as-user";
@@ -20,8 +17,6 @@ type GameSearch = {
   available?: true;
   page?: number;
 };
-
-const SEARCH_DELAY_MS = 300;
 
 export const Route = createFileRoute("/")({
   // Leave out default values, so that shared URLs stay short.
@@ -38,22 +33,6 @@ export const Route = createFileRoute("/")({
 function GameSearchPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [searchText, setSearchText] = useState(search.q ?? "");
-
-  // Follow the URL when it changes from outside the text box, for example on "Back".
-  useEffect(() => {
-    setSearchText((current) => (current.trim() === (search.q ?? "") ? current : (search.q ?? "")));
-  }, [search.q]);
-
-  useEffect(() => {
-    const q = searchText.trim() || undefined;
-    if (q === search.q) return;
-    const timer = setTimeout(() => {
-      navigate({ search: (previous) => ({ ...previous, q, page: undefined }), replace: true });
-    }, SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [searchText, search.q, navigate]);
-
   return (
     <main className="relative mx-auto flex max-w-3xl flex-col gap-6 px-4 py-10">
       <div className="absolute top-3 right-4">
@@ -76,18 +55,14 @@ function GameSearchPage() {
       </header>
 
       <div className="flex flex-col gap-4">
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-brand-teal" />
-          <Input
-            type="search"
-            aria-label="Search for a board game"
-            placeholder="Search for a board game"
-            className="h-11 pl-9 text-base"
-            value={searchText}
-            onChange={(event) => setSearchText(event.target.value)}
-            autoFocus
-          />
-        </div>
+        <SearchInput
+          label="Search for a board game"
+          value={search.q}
+          onSearch={(q) =>
+            navigate({ search: (previous) => ({ ...previous, q, page: undefined }), replace: true })
+          }
+          autoFocus
+        />
         <div className="flex flex-wrap gap-x-6 gap-y-3">
           <FilterSwitch
             id="available"
@@ -125,20 +100,6 @@ function GameSearchPage() {
   );
 }
 
-function FilterSwitch(props: {
-  id: string;
-  label: string;
-  checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <Switch id={props.id} checked={props.checked} onCheckedChange={props.onCheckedChange} />
-      <Label htmlFor={props.id}>{props.label}</Label>
-    </div>
-  );
-}
-
 type SearchResponse = InferResponseType<typeof apiClient.api.games.$get, 200>;
 
 function SearchResults({ search }: { search: GameSearch & { q: string } }) {
@@ -167,19 +128,7 @@ function SearchResults({ search }: { search: GameSearch & { q: string } }) {
       previousQuery && mayKeepData(previousQuery.queryKey, admin) ? previousData : undefined,
   });
 
-  if (games.isPending) {
-    return (
-      <ul className="flex flex-col gap-2" aria-label="Loading results">
-        {Array.from({ length: 5 }, (_, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: placeholders have no identity.
-          <li key={index} className="flex items-center gap-4 rounded-lg p-2">
-            <Skeleton className="size-16 rounded-md" />
-            <Skeleton className="h-5 w-48" />
-          </li>
-        ))}
-      </ul>
-    );
-  }
+  if (games.isPending) return <GameRowsSkeleton label="Loading results" />;
 
   if (games.isError) {
     return (
@@ -208,65 +157,20 @@ function SearchResults({ search }: { search: GameSearch & { q: string } }) {
       <ul className="flex flex-col gap-1">
         {results.map((game) => (
           <li key={game.bggId} data-testid={`search-result-${game.bggId}`}>
-            <Link
-              to="/games/$bggId"
-              params={{ bggId: String(game.bggId) }}
-              className="flex items-center gap-4 rounded-lg p-2 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
-            >
-              <Thumbnail url={game.thumbnailUrl} />
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="truncate font-medium">
-                  {game.name}
-                  {game.yearPublished ? (
-                    <span className="font-normal text-muted-foreground">
-                      {` (${game.yearPublished})`}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="flex flex-wrap gap-1">
-                  {game.isExpansion ? <Badge variant="outline">Expansion</Badge> : null}
-                  {game.placeCount > 0 ? (
-                    <Badge>
-                      {game.placeCount === 1 ? "At 1 place" : `At ${game.placeCount} places`}
-                    </Badge>
-                  ) : null}
-                </span>
-              </div>
-            </Link>
+            <GameRow game={game}>
+              <span className="flex flex-wrap gap-1">
+                {game.isExpansion ? <Badge variant="outline">Expansion</Badge> : null}
+                {game.placeCount > 0 ? (
+                  <Badge>
+                    {game.placeCount === 1 ? "At 1 place" : `At ${game.placeCount} places`}
+                  </Badge>
+                ) : null}
+              </span>
+            </GameRow>
           </li>
         ))}
       </ul>
-      {pageCount > 1 ? (
-        <nav className="flex items-center justify-between" aria-label="Pages">
-          <Button variant="outline" disabled={page <= 1} onClick={() => goToPage(page - 1)}>
-            Previous
-          </Button>
-          <span className="text-sm text-muted-foreground">
-            Page {page} of {pageCount}
-          </span>
-          <Button variant="outline" disabled={page >= pageCount} onClick={() => goToPage(page + 1)}>
-            Next
-          </Button>
-        </nav>
-      ) : null}
+      <PageButtons page={page} pageCount={pageCount} onPageChange={goToPage} />
     </section>
-  );
-}
-
-function Thumbnail({ url }: { url: string | null }) {
-  if (!url) {
-    return (
-      <div className="flex size-16 shrink-0 items-center justify-center rounded-md bg-muted">
-        <Dices className="size-6 text-muted-foreground" />
-      </div>
-    );
-  }
-  return (
-    <img
-      src={url}
-      alt=""
-      loading="lazy"
-      className="size-16 shrink-0 rounded-md bg-muted object-contain"
-    />
   );
 }

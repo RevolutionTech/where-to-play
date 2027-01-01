@@ -8,14 +8,17 @@ import { sendAsUser } from "@/lib/send-as-user";
 /** Starts the key of each query whose data only one user may see. */
 export const ACCOUNT_QUERY_PREFIX = "account";
 
-function accountQueryKey(userId: string | null, ...key: unknown[]) {
+export function accountQueryKey(userId: string | null, ...key: unknown[]) {
   return [ACCOUNT_QUERY_PREFIX, userId, ...key];
 }
 
 export type Admin = { userId: string; auth: Auth };
 
-/** The signed-in admin. Null for everybody else, and until the server confirms the admin. */
-export function useAdmin(): Admin | null {
+/**
+ * The signed-in admin, who is null for everybody else. "isSettled" is false until the session and
+ * the server have said whether the user is an admin.
+ */
+export function useAdminCheck(): { admin: Admin | null; isSettled: boolean } {
   const session = useSession();
   const signedIn = session.status === "signedIn" ? session : null;
   const me = useQuery({
@@ -29,7 +32,15 @@ export function useAdmin(): Admin | null {
         }
       : skipToken,
   });
-  return signedIn && me.data?.isAdmin ? { userId: signedIn.user.id, auth: signedIn.auth } : null;
+  return {
+    admin: signedIn && me.data?.isAdmin ? { userId: signedIn.user.id, auth: signedIn.auth } : null,
+    isSettled: signedIn ? !me.isPending : session.status !== "loading",
+  };
+}
+
+/** The signed-in admin. Null for everybody else, and until the server confirms the admin. */
+export function useAdmin(): Admin | null {
+  return useAdminCheck().admin;
 }
 
 /** The key of page data. An admin's data is not the same as everybody's, so it has its own key. */

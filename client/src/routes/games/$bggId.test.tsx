@@ -59,10 +59,11 @@ describe("game details page", () => {
       "KublaConConvention",
       "The Game ParlourCafeSan Francisco, CA",
     ]);
-    expect(within(collectionList).getByRole("link", { name: "The Game Parlour" })).toHaveAttribute(
-      "href",
-      "https://gameparlour.example",
-    );
+    expect(
+      within(collectionList)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(["/places/kublacon", "/places/the-game-parlour"]);
     expect(requests.map((url) => url.pathname)).toEqual(["/api/games/13"]);
   });
 

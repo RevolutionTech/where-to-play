@@ -35,7 +35,13 @@ async function signInAs(page: Page, userId: string) {
     token_type: "bearer",
     expires_in: 3600,
     expires_at: expiresAt,
-    user: { id: userId, email, aud: "authenticated", role: "authenticated" },
+    user: {
+      id: userId,
+      email,
+      aud: "authenticated",
+      role: "authenticated",
+      user_metadata: { full_name: "E2E User" },
+    },
   };
   // A script as text, because these tests have no types for the browser.
   const storedSession = JSON.stringify(JSON.stringify(session));

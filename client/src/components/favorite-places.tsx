@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import type { InferResponseType } from "hono/client";
 import { Coffee, House, Lock, type LucideIcon, Monitor, Ticket } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -174,18 +175,22 @@ function LoadedPlaces({
 function CollectionDetails({ collection }: { collection: Collection }) {
   return (
     <>
-      {collection.websiteUrl ? (
-        <a
-          href={collection.websiteUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="font-medium underline-offset-4 hover:underline"
-        >
-          {collection.name}
-        </a>
-      ) : (
-        <span className="font-medium">{collection.name}</span>
-      )}
+      <Link
+        to="/places/$slug"
+        params={{ slug: collection.slug }}
+        className="font-medium underline-offset-4 hover:underline"
+      >
+        {collection.name}
+      </Link>
+      <CollectionFacts collection={collection} />
+    </>
+  );
+}
+
+/** What a list of places and the page of a collection say about a collection after its name. */
+export function CollectionFacts({ collection }: { collection: Collection }) {
+  return (
+    <>
       {collection.isPrivate ? (
         <Badge variant="outline">
           <Lock aria-hidden />

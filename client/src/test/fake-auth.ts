@@ -1,7 +1,11 @@
 import { act } from "@testing-library/react";
 import type { Auth, SignedInUser } from "@/lib/auth";
 
-export const alice = { id: "11111111-1111-4111-8111-111111111111", email: "alice@example.com" };
+export const alice = {
+  id: "11111111-1111-4111-8111-111111111111",
+  email: "alice@example.com",
+  name: "Alice Example",
+};
 
 /** Sign-in with no Supabase. "signInRequests" has the page to return to for each sign-in. */
 export function fakeAuth(signedInUser: SignedInUser | null = null) {

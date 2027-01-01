@@ -18,7 +18,10 @@ function PrivacyPage() {
         Where to Play
       </Link>
       <h1 className="text-3xl font-bold tracking-tight">Privacy</h1>
-      <p>You can search for games without an account. Sign-in is only for favorites.</p>
+      <p>
+        You can search for games without an account. Sign-in is only for favorites and for the list
+        of games in a collection.
+      </p>
 
       <Section title="What we store when you sign in">
         <p>
@@ -29,8 +32,16 @@ function PrivacyPage() {
       </Section>
       <Section title="How we use it">
         <p>
-          Only to sign you in and to show your favorites. We do not sell it, and we do not share it.
+          Only to sign you in, to show your favorites, to show you the games in a collection, and to
+          fill in the form below. We do not sell it, and we share it only through that form.
           Supabase and Vercel host this site, so they process it for us.
+        </p>
+      </Section>
+      <Section title="Tell us about a collection that is out of date">
+        <p>
+          The “Tell us” link on the page of a collection opens a Google Form. When you are signed
+          in, the link fills in your name and email address, so Google gets them when the form
+          opens. We receive them only if you send the form.
         </p>
       </Section>
       <Section title="Delete your favorites">

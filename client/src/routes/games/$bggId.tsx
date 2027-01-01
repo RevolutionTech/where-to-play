@@ -13,11 +13,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { mayKeepData, pageQueryKey, useAdmin } from "@/lib/admin";
 import { apiClient } from "@/lib/api";
+import { formatRange } from "@/lib/format-range";
 import { RequestFailedError, sendAsUser } from "@/lib/send-as-user";
 
 export const Route = createFileRoute("/games/$bggId")({
   component: GameDetailsPage,
-  staticData: { showsCollectionRequest: true },
+  staticData: { footerPrompt: "requestCollection" },
 });
 
 function isGameNotFound(error: Error) {
@@ -171,9 +172,4 @@ function Fact(props: { icon: ReactNode; label: string; children: ReactNode }) {
       <dd>{props.children}</dd>
     </div>
   );
-}
-
-function formatRange(min: number | null, max: number | null) {
-  if (min && max && min !== max) return `${min}–${max}`;
-  return min || max ? String(min || max) : null;
 }

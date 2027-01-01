@@ -14,7 +14,14 @@ export function SignInDialog(props: {
   auth: Auth;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Says what sign-in is for. The default is favorites. */
+  title?: string;
+  description?: string;
 }) {
+  const {
+    title = "Save your favorite places",
+    description = "Sign in, then select the star next to a place. Your favorites show first on each game page.",
+  } = props;
   const href = useRouterState({ select: (state) => state.location.href });
   const [failed, setFailed] = useState(false);
 
@@ -33,11 +40,8 @@ export function SignInDialog(props: {
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Save your favorite places</DialogTitle>
-          <DialogDescription>
-            Sign in, then select the star next to a place. Your favorites show first on each game
-            page.
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <GoogleSignInButton onClick={signIn} />
         {failed ? (

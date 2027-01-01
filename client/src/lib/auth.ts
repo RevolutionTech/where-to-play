@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 
-export type SignedInUser = { id: string; email: string };
+export type SignedInUser = { id: string; email: string; name: string | null };
 
 /** What the app needs from sign-in. */
 export type Auth = {
@@ -40,11 +40,22 @@ export function createSupabaseAuth(supabaseUrl: string, publishableKey: string):
     subscribe(listener) {
       const { data } = supabase.auth.onAuthStateChange((_event, session) => {
         const user = session?.user;
-        listener(user ? { id: user.id, email: user.email ?? "" } : null);
+        listener(
+          user
+            ? { id: user.id, email: user.email ?? "", name: profileName(user.user_metadata) }
+            : null,
+        );
       });
       return () => data.subscription.unsubscribe();
     },
   };
+}
+
+// A stored session can lack the profile, and an error here would leave the user signed out.
+function profileName(profile: Record<string, unknown> | undefined) {
+  const { full_name: fullName, name } = profile ?? {};
+  if (typeof fullName === "string" && fullName !== "") return fullName;
+  return typeof name === "string" && name !== "" ? name : null;
 }
 
 /** Returns null when sign-in is not set up. The site then has no sign-in and no favorites. */
