@@ -295,6 +295,17 @@ describe("/api/me/favorites", () => {
     expect(await favoritesOf(ALICE)).toEqual(noFavorites);
   });
 
+  it("removes the favorite of a collection that became private", async () => {
+    await request(ALICE, "PUT", "/collections/kublacon");
+    await db.update(collections).set({ isPrivate: true }).where(eq(collections.slug, "kublacon"));
+
+    const response = await request(ALICE, "DELETE", "/collections/kublacon");
+
+    expect(response.status).toBe(204);
+    await db.update(collections).set({ isPrivate: false }).where(eq(collections.slug, "kublacon"));
+    expect(await favoritesOf(ALICE)).toEqual(noFavorites);
+  });
+
   it.each([
     ["a family that is not a digital platform", ANIMALS_SHEEP],
     ["an unknown family", 12345],
@@ -304,22 +315,6 @@ describe("/api/me/favorites", () => {
     const response = await request(ALICE, "PUT", `/digital-platforms/${familyId}`);
 
     expect(response.status).toBe(404);
-  });
-
-  it("deletes all favorites of one user only", async () => {
-    await request(ALICE, "PUT", "/collections/kublacon");
-    await request(ALICE, "PUT", `/digital-platforms/${STEAM}`);
-    await request(BOB, "PUT", "/collections/the-game-parlour");
-    await request(BOB, "PUT", `/digital-platforms/${BOARD_GAME_ARENA}`);
-
-    const response = await request(ALICE, "DELETE");
-
-    expect(response.status).toBe(204);
-    expect(await favoritesOf(ALICE)).toEqual(noFavorites);
-    expect(await favoritesOf(BOB)).toEqual({
-      collectionSlugs: ["the-game-parlour"],
-      digitalPlatformIds: [BOARD_GAME_ARENA],
-    });
   });
 
   it("drops the favorites of a collection that is deleted", async () => {
@@ -336,7 +331,6 @@ describe("/api/me/favorites", () => {
 
   it.each([
     ["GET", "", 200],
-    ["DELETE", "", 204],
     ["PUT", "/collections/kublacon", 204],
     ["PUT", "/collections/no-such-place", 404],
     ["DELETE", `/digital-platforms/${STEAM}`, 204],

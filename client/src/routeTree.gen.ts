@@ -10,12 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as PlacesRouteImport } from './routes/places'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as GamesBggIdRouteImport } from './routes/games/$bggId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlacesRoute = PlacesRouteImport.update({
+  id: '/places',
+  path: '/places',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -31,30 +37,34 @@ const GamesBggIdRoute = GamesBggIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/places': typeof PlacesRoute
   '/privacy': typeof PrivacyRoute
   '/games/$bggId': typeof GamesBggIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/places': typeof PlacesRoute
   '/privacy': typeof PrivacyRoute
   '/games/$bggId': typeof GamesBggIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/places': typeof PlacesRoute
   '/privacy': typeof PrivacyRoute
   '/games/$bggId': typeof GamesBggIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/privacy' | '/games/$bggId'
+  fullPaths: '/' | '/places' | '/privacy' | '/games/$bggId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/privacy' | '/games/$bggId'
-  id: '__root__' | '/' | '/privacy' | '/games/$bggId'
+  to: '/' | '/places' | '/privacy' | '/games/$bggId'
+  id: '__root__' | '/' | '/places' | '/privacy' | '/games/$bggId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  PlacesRoute: typeof PlacesRoute
   PrivacyRoute: typeof PrivacyRoute
   GamesBggIdRoute: typeof GamesBggIdRoute
 }
@@ -66,6 +76,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/places': {
+      id: '/places'
+      path: '/places'
+      fullPath: '/places'
+      preLoaderRoute: typeof PlacesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -87,6 +104,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  PlacesRoute: PlacesRoute,
   PrivacyRoute: PrivacyRoute,
   GamesBggIdRoute: GamesBggIdRoute,
 }

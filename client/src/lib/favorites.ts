@@ -125,23 +125,3 @@ export function useSetFavorite() {
     failed,
   };
 }
-
-export function useDeleteFavorites() {
-  const { auth, queryKey } = useFavoritesAccess();
-  const queryClient = useQueryClient();
-  return useMutation({
-    scope: changeScope,
-    mutationFn: async () => {
-      await sendAsUser(requireAuth(auth), (options) =>
-        apiClient.api.me.favorites.$delete(undefined, options),
-      );
-    },
-    onSuccess: async () => {
-      await queryClient.cancelQueries({ queryKey });
-      queryClient.setQueryData<Favorites>(queryKey, {
-        collectionSlugs: [],
-        digitalPlatformIds: [],
-      });
-    },
-  });
-}

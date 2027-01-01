@@ -5,6 +5,7 @@ import type { BggClient } from "./bgg/client";
 import type { Database } from "./db/client";
 import { createFavoritesRoutes } from "./favorites/routes";
 import { createGamesRoutes } from "./games/routes";
+import { createPlacesRoutes } from "./places/routes";
 
 export type AppDependencies = {
   db: Database;
@@ -25,6 +26,7 @@ export function createApp({ db, bgg, verifyAccessToken }: AppDependencies) {
       }
     })
     .route("/games", createGamesRoutes({ db, bgg }))
+    .route("/places", createPlacesRoutes({ db }))
     .route("/me/favorites", createFavoritesRoutes({ db, verifyAccessToken }));
 }
 

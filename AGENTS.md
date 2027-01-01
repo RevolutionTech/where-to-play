@@ -20,6 +20,7 @@ The app has a React SPA (`client/`) and an API server (`server/`). The server re
   - `src/games/routes.ts`: game search and game details. Search calls BGG at request time (`docs/decisions/0005-live-bgg-search.md`). Game details come from the database, and from BGG only when the database has no full details of the game (`docs/decisions/0023-game-page-from-database.md`).
   - `src/auth/`: checks Supabase access tokens.
   - `src/favorites/routes.ts`: the favorites of the signed-in user, under `/api/me/favorites`. Filter every query by the user ID from the token. Never add user data to `/api/games`, because a shared cache keeps those responses. See `docs/decisions/0024-sign-in-and-favorites.md`.
+  - `src/places/routes.ts`: the list of all public collections and digital platforms.
   - `src/bgg/client.ts`: the BGG API client. The server and the importer both use it.
   - `src/server.ts`: Node entry point for local development.
   - `src/vercel.ts`: entry point for the Vercel function. `pnpm build` bundles it into `dist/vercel.js`, and the root `api/index.js` loads that bundle.

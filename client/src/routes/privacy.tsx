@@ -34,7 +34,10 @@ function PrivacyPage() {
         </p>
       </Section>
       <Section title="Delete your favorites">
-        <p>Sign in, open the Account menu, and select “Delete my favorites”.</p>
+        <p>
+          Sign in, open the Account menu, and select “My favorites”. Then select the star of each
+          place to remove it.
+        </p>
       </Section>
       <Section title="Delete your account">
         <p>

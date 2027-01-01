@@ -21,3 +21,27 @@ test("a signed-in user's favorite place is first after a reload", async ({ page 
   // No request may reach a real Supabase or Google.
   expect([...hosts]).toEqual(["localhost"]);
 });
+
+test("a signed-in user adds and removes a favorite on the places page", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/places");
+  const places = page.getByRole("listitem");
+  const star = page.getByRole("button", { name: "Add The Game Parlour to favorites" });
+  await expect(places.first()).toContainText("Adventurers Guild");
+
+  const added = page.waitForResponse((response) => response.request().method() === "PUT");
+  await star.click();
+  expect((await added).status()).toBe(204);
+  await page.reload();
+
+  await expect(places.first()).toContainText("The Game Parlour");
+  await expect(star).toHaveAttribute("aria-pressed", "true");
+
+  const removed = page.waitForResponse((response) => response.request().method() === "DELETE");
+  await star.click();
+  expect((await removed).status()).toBe(204);
+  await page.reload();
+
+  await expect(places.first()).toContainText("Adventurers Guild");
+  await expect(star).toHaveAttribute("aria-pressed", "false");
+});

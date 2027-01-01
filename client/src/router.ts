@@ -15,6 +15,10 @@ declare module "@tanstack/react-router" {
   interface Register {
     router: ReturnType<typeof createAppRouter>;
   }
+  interface StaticDataRouteOption {
+    /** The footer asks for missing places on pages that list places. */
+    showsCollectionRequest?: boolean;
+  }
 }
 
 export function createAppQueryClient() {
