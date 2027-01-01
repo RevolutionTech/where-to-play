@@ -375,4 +375,23 @@ describe("the BoardGameGeek account in the account menu", () => {
       await within(dialog).findByRole("textbox", { name: "BoardGameGeek username" }),
     ).toBeInTheDocument();
   });
+
+  it("offers to close the dialog right after a link, and to refresh the list later", async () => {
+    stubServer();
+    renderApp("/places/parlour", fakeAuth(alice).auth);
+    const dialog = await openAccountDialogFromMenu("Link BoardGameGeek account");
+    await within(dialog).findByRole("textbox", { name: "BoardGameGeek username" });
+
+    submitUsername(dialog, "meeple");
+
+    const done = await within(dialog).findByRole("button", { name: "Done" });
+    expect(done).toHaveFocus();
+    expect(within(dialog).queryByRole("button", { name: "Refresh list" })).toBeNull();
+    fireEvent.click(done);
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const reopened = await openAccountDialogFromMenu("BoardGameGeek account");
+    expect(within(reopened).getByRole("button", { name: "Refresh list" })).toBeInTheDocument();
+    expect(within(reopened).queryByRole("button", { name: "Done" })).toBeNull();
+  });
 });
