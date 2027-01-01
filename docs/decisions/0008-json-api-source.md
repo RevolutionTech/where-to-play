@@ -40,9 +40,9 @@ The condition leaves out games that the site catalogues but does not lend, such 
 
 The source does not support these features yet. Add each one as an optional config field when a source needs it, so existing configs keep working:
 
-- **Other forms of pagination.** `pagination` counts pages with a query parameter and stops at an empty page. Tabletop.Events gives a total page count, and Cardboard Connect gives a total item count. The source does not read these counts.
+- **Other forms of pagination.** `pagination` counts pages with a query parameter. Tabletop.Events gives a total page count in the body, and Cardboard Connect gives a total item count. The source does not read these counts. It can read a page count from a response header. See [0029](0029-wordpress-rest-api.md).
 - **Request headers.** Cardboard Connect needs a custom header.
 - **Errors in the body.** Cardboard Connect reports errors in a 200 response. `json_api` checks only the HTTP status.
-- **Other conditions.** `where` supports only `greaterThan` and `notContains`.
+- **Other conditions.** `where` supports only `greaterThan`, `notContains`, and `some`. See [0029](0029-wordpress-rest-api.md).
 
 For a GraphQL API, use the `graphql` source. It sends headers and checks for errors in the body. See [0019](0019-graphql-source.md).

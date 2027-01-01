@@ -49,6 +49,10 @@ function matches(item: unknown, condition: JsonCondition) {
   if ("greaterThan" in condition) {
     return typeof value === "number" && value > condition.greaterThan;
   }
+  if ("some" in condition) {
+    const { path, equals } = condition.some;
+    return Array.isArray(value) && value.some((element) => valueAt(element, path) === equals);
+  }
   const isContained =
     (typeof value === "string" || Array.isArray(value)) && value.includes(condition.notContains);
   return !isContained;
