@@ -116,10 +116,11 @@ export async function seedDatabase(db: Database) {
         ),
       );
 
+    const lastImportedAt = new Date("2026-12-28T12:00:00Z");
     for (const { gameNames: namesInCollection, ...collection } of sampleCollections) {
       const [insertedCollection] = await tx
         .insert(collections)
-        .values(collection)
+        .values({ ...collection, lastImportedAt })
         .returning({ id: collections.id });
       if (!insertedCollection) throw new Error(`Could not insert "${collection.name}".`);
       await tx.insert(collectionGames).values(

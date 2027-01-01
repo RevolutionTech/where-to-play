@@ -78,6 +78,7 @@ export const games = bgg.table(
     type: gameType("type"),
     weight: real("weight"),
     imageUrl: text("image_url"),
+    thumbnailUrl: text("thumbnail_url"),
     primaryPublisherId: integer("primary_publisher_id").references(() => publishers.id, {
       onDelete: "set null",
     }),
@@ -423,6 +424,8 @@ export const collections = whereToPlay.table(
     bggTag: text("bgg_tag").unique(),
     sourceKind: sourceKind("source_kind").notNull(),
     sourceConfig: jsonb("source_config").$type<SourceConfig>().notNull(),
+    // Null means that no import has succeeded since the database got this column.
+    lastImportedAt: timestamp("last_imported_at", { withTimezone: true }),
     ...timestamps,
   },
   () => readableByBgShortlist("collections"),
