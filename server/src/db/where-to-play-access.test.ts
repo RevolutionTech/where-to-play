@@ -24,9 +24,9 @@ async function asRole<Result>(
       await transaction`
         INSERT INTO bgg.games (bgg_id, name) VALUES (987001, 'Access Test Game')`;
       await transaction`
-        INSERT INTO where_to_play.collections (id, slug, name, kind, is_private, location, source_kind, source_config)
+        INSERT INTO where_to_play.collections (id, slug, name, kind, is_private, city, country, source_kind, source_config)
         OVERRIDING SYSTEM VALUE
-        VALUES (987001, 'access-test', 'Access Test Collection', 'cafe', true, 'Oakland, CA',
+        VALUES (987001, 'access-test', 'Access Test Collection', 'cafe', true, 'Oakland, CA', 'USA',
                 'csv', '{"url":"https://example.com/games.csv","nameColumn":"Name"}')`;
       await transaction`
         INSERT INTO where_to_play.collection_games (collection_id, bgg_id) VALUES (987001, 987001)`;
@@ -153,7 +153,7 @@ describe("the bg_shortlist_organizer role", () => {
         id: 987001,
         name: "Access Test Collection",
         kind: "cafe",
-        location: "Oakland, CA",
+        location: "Oakland, CA, USA",
         is_private: true,
       },
     ]);

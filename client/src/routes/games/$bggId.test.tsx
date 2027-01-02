@@ -20,13 +20,21 @@ const catan = {
   imageUrl: "https://cf.geekdo-images.com/13.jpg",
   bggUrl: "https://boardgamegeek.com/boardgame/13",
   collections: [
-    { slug: "kublacon", name: "KublaCon", kind: "convention", websiteUrl: null, location: null },
+    {
+      slug: "kublacon",
+      name: "KublaCon",
+      kind: "convention",
+      websiteUrl: null,
+      city: null,
+      country: null,
+    },
     {
       slug: "the-game-parlour",
       name: "The Game Parlour",
       kind: "cafe",
       websiteUrl: "https://gameparlour.example",
-      location: "San Francisco, CA",
+      city: "San Francisco, CA",
+      country: "USA",
     },
   ],
   digitalImplementations: [],
@@ -57,7 +65,7 @@ describe("game details page", () => {
     const items = within(collectionList).getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([
       "KublaConConvention",
-      "The Game ParlourCafeSan Francisco, CA",
+      "The Game ParlourCafeSan Francisco, CA, USA",
     ]);
     expect(
       within(collectionList)
@@ -84,7 +92,7 @@ describe("game details page", () => {
     const items = within(collectionList).getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([
       "KublaConConvention",
-      "The Game ParlourCafeSan Francisco, CA",
+      "The Game ParlourCafeSan Francisco, CA, USA",
       "Board Game ArenaDigital",
       "BoardgamecoreDigital",
     ]);

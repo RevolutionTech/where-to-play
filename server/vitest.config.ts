@@ -10,5 +10,7 @@ export default defineConfig({
     globalSetup: ["./src/test/migrate-test-database.ts"],
     // Test files share one database, so run them one at a time.
     fileParallelism: false,
+    // The migration tests drop their own databases, which can take more than 10 seconds.
+    hookTimeout: 60_000,
   },
 });

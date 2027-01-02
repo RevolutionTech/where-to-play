@@ -127,7 +127,7 @@ async function searchBody(response: Response) {
 
 async function addCollection(
   name: string,
-  options: { isPrivate?: boolean; websiteUrl?: string; location?: string } = {},
+  options: { isPrivate?: boolean; websiteUrl?: string; city?: string; country?: string } = {},
 ) {
   const slug = name.toLowerCase().replaceAll(" ", "-");
   const [collection] = await db
@@ -138,7 +138,8 @@ async function addCollection(
       kind: "cafe",
       isPrivate: options.isPrivate ?? false,
       websiteUrl: options.websiteUrl,
-      location: options.location,
+      city: options.city,
+      country: options.country,
       sourceKind: "bgg_collection",
       sourceConfig: { username: slug },
     })
@@ -346,7 +347,8 @@ describe("GET /api/games/:bggId", () => {
   it("gives BGG details and the public collections that own the game", async () => {
     const parlour = await addCollection("The Game Parlour", {
       websiteUrl: "https://gameparlour.example",
-      location: "San Francisco, CA",
+      city: "San Francisco, CA",
+      country: "USA",
     });
     const kublacon = await addCollection("KublaCon");
     const privateShelf = await addCollection("Private Shelf", { isPrivate: true });
@@ -376,7 +378,8 @@ describe("GET /api/games/:bggId", () => {
           name: "KublaCon",
           kind: "cafe",
           websiteUrl: null,
-          location: null,
+          city: null,
+          country: null,
           isPrivate: false,
         },
         {
@@ -384,7 +387,8 @@ describe("GET /api/games/:bggId", () => {
           name: "The Game Parlour",
           kind: "cafe",
           websiteUrl: "https://gameparlour.example",
-          location: "San Francisco, CA",
+          city: "San Francisco, CA",
+          country: "USA",
           isPrivate: false,
         },
       ],

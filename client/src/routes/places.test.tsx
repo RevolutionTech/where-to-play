@@ -9,13 +9,21 @@ afterEach(() => {
 
 const places = {
   collections: [
-    { slug: "kublacon", name: "KublaCon", kind: "convention", websiteUrl: null, location: null },
+    {
+      slug: "kublacon",
+      name: "KublaCon",
+      kind: "convention",
+      websiteUrl: null,
+      city: null,
+      country: null,
+    },
     {
       slug: "parlour",
       name: "The Game Parlour",
       kind: "cafe",
       websiteUrl: "https://gameparlour.example",
-      location: "San Francisco, CA",
+      city: "San Francisco, CA",
+      country: "USA",
     },
   ],
   digitalPlatforms: [
@@ -55,6 +63,126 @@ async function listedUnder(heading: string) {
 const star = (placeName: string) =>
   screen.getByRole("button", { name: `Add ${placeName} to favorites` });
 
+function stubCollections(collections: { slug: string; name: string; country: string | null }[]) {
+  stubApi((url) => {
+    if (url.pathname === "/api/me") return Response.json({ isAdmin: false });
+    if (url.pathname === "/api/me/favorites") {
+      return Response.json({ collectionSlugs: ["maple"], digitalPlatformIds: [] });
+    }
+    return Response.json({
+      digitalPlatforms: places.digitalPlatforms,
+      collections: collections.map((collection) => ({
+        ...collection,
+        kind: "cafe",
+        websiteUrl: null,
+        city: collection.country === null ? null : "Springfield",
+      })),
+    });
+  });
+}
+
+const collectionsAbroad = [
+  { slug: "aurora", name: "Aurora", country: "Canada" },
+  { slug: "bakery", name: "Bakery", country: "USA" },
+  { slug: "castle", name: "Castle", country: "UK" },
+  { slug: "den", name: "Den", country: null },
+  { slug: "maple", name: "Maple", country: "Canada" },
+];
+
+const countrySelect = () => screen.findByRole("combobox", { name: "Country" });
+
+async function selectCountry(country: string) {
+  fireEvent.change(await countrySelect(), { target: { value: country } });
+}
+
+const countryOptions = async () =>
+  within(await countrySelect())
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+
+describe("the country filter of the places page", () => {
+  it("offers each country of the collections one time, in alphabetical order", async () => {
+    stubCollections(collectionsAbroad);
+
+    renderApp("/places");
+
+    expect(await countryOptions()).toEqual(["Any", "Canada", "UK", "USA"]);
+  });
+
+  it("shows only the collections in the selected country, and keeps it in the URL", async () => {
+    stubCollections(collectionsAbroad);
+    const router = renderApp("/places");
+
+    await selectCountry("Canada");
+
+    await vi.waitFor(async () =>
+      expect(await listedUnder("Collections")).toEqual([
+        "AuroraCafeSpringfield, Canada",
+        "MapleCafeSpringfield, Canada",
+      ]),
+    );
+    expect(router.state.location.search).toEqual({ country: "Canada" });
+    expect(await listedUnder("Digital platforms")).toEqual([
+      "Board Game ArenaDigital",
+      "SteamDigital",
+    ]);
+  });
+
+  it("filters by the country in the URL", async () => {
+    stubCollections(collectionsAbroad);
+
+    renderApp("/places?country=UK");
+
+    expect(await listedUnder("Collections")).toEqual(["CastleCafeSpringfield, UK"]);
+    expect(await countrySelect()).toHaveValue("UK");
+  });
+
+  it("shows all collections again for any country", async () => {
+    stubCollections(collectionsAbroad);
+    const router = renderApp("/places?country=UK");
+
+    await selectCountry("");
+
+    await vi.waitFor(async () => expect(await listedUnder("Collections")).toHaveLength(5));
+    expect(router.state.location.searchStr).toBe("");
+  });
+
+  it("keeps favorites first in the filtered list", async () => {
+    stubCollections(collectionsAbroad);
+    renderApp("/places", fakeAuth(alice).auth);
+
+    await selectCountry("Canada");
+
+    await vi.waitFor(async () =>
+      expect(await listedUnder("Collections")).toEqual([
+        "MapleCafeSpringfield, Canada",
+        "AuroraCafeSpringfield, Canada",
+      ]),
+    );
+  });
+
+  it("says when a country in the URL has no collections", async () => {
+    stubCollections(collectionsAbroad);
+
+    renderApp("/places?country=France");
+
+    expect(
+      await screen.findByText("We do not know of any collections in France."),
+    ).toBeInTheDocument();
+    expect(await countrySelect()).toHaveValue("France");
+    expect(await countryOptions()).toEqual(["Any", "Canada", "France", "UK", "USA"]);
+  });
+
+  it("is not shown when no collection has a country", async () => {
+    stubCollections([{ slug: "den", name: "Den", country: null }]);
+
+    renderApp("/places");
+
+    await screen.findByRole("heading", { level: 2, name: "Collections" });
+    expect(screen.queryByRole("combobox", { name: "Country" })).toBeNull();
+  });
+});
+
 describe("places page", () => {
   it("lists the collections and the digital platforms", async () => {
     stubServer();
@@ -63,7 +191,7 @@ describe("places page", () => {
 
     expect(await listedUnder("Collections")).toEqual([
       "KublaConConvention",
-      "The Game ParlourCafeSan Francisco, CA",
+      "The Game ParlourCafeSan Francisco, CA, USA",
     ]);
     expect(await listedUnder("Digital platforms")).toEqual([
       "Board Game ArenaDigital",
@@ -95,7 +223,7 @@ describe("places page", () => {
     renderApp("/places", fakeAuth(alice).auth);
 
     expect(await listedUnder("Collections")).toEqual([
-      "The Game ParlourCafeSan Francisco, CA",
+      "The Game ParlourCafeSan Francisco, CA, USA",
       "KublaConConvention",
     ]);
     expect(await listedUnder("Digital platforms")).toEqual([
@@ -136,7 +264,7 @@ describe("places page", () => {
       expect(changes).toEqual(["DELETE /api/me/favorites/collections/parlour"]),
     );
     expect(await listedUnder("Collections")).toEqual([
-      "The Game ParlourCafeSan Francisco, CA",
+      "The Game ParlourCafeSan Francisco, CA, USA",
       "KublaConConvention",
     ]);
   });

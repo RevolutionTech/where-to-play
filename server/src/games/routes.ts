@@ -178,7 +178,8 @@ function findCollections(db: Database, bggId: number, visibility: CollectionVisi
       name: collections.name,
       kind: collections.kind,
       websiteUrl: collections.websiteUrl,
-      location: collections.location,
+      city: collections.city,
+      country: collections.country,
       isPrivate: collections.isPrivate,
     })
     .from(collectionGames)

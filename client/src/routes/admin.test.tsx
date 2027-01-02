@@ -18,7 +18,8 @@ const publicCollection = {
   name: "KublaCon",
   kind: "convention",
   websiteUrl: null,
-  location: null,
+  city: null,
+  country: null,
   isPrivate: false,
 };
 const privateCollection = {
@@ -26,7 +27,8 @@ const privateCollection = {
   name: "Sample Shelf",
   kind: "individual",
   websiteUrl: null,
-  location: null,
+  city: null,
+  country: null,
   isPrivate: true,
 };
 

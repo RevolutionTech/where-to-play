@@ -47,7 +47,7 @@ The tracker sheet records every researched place. It tells why a place is not in
 | Low | Small, uncertain, or not mainly a board game cafe |
 | None | There is no next step |
 
-**"Added"**: public collections only. The columns: Place, Location, Kind, Source kind, Known problem, Next step, Website. "Kind" is `Cafe` or `Convention`. When there is no problem, "Known problem" and "Next step" stay empty.
+**"Added"**: public collections only. The columns: Place, Location, Kind, Source kind, Known problem, Next step, Website. "Location" is `city, country`, as in the `location` column of the database. "Kind" is `Cafe` or `Convention`. When there is no problem, "Known problem" and "Next step" stay empty.
 
 **"To research"**: places that nobody checked. The columns: Country, Places (a number), What to check, Source link, Status (`Not started`, `In progress`, `Done`), Notes.
 

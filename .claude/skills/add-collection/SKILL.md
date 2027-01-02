@@ -47,7 +47,8 @@ Read the website: the home page, the "About" and "Contact" pages, and the footer
 | `kind` | `convention` for an event that occurs on some dates. `cafe` for a public place that is open on most days and lets people play its games: a cafe, game bar, game store with a play area, or game library. `individual` only if the user says that the collection belongs to a person. |
 | `isPrivate` | `false`. `true` only for `individual`. |
 | `websiteUrl` | The home page from Step 1, as the site serves it (https, with or without `www`). |
-| `location` | The city. In the US: "City, ST" (for example "Berkeley, CA"). In other countries: "City, Region, Country" (for example "Kitchener, ON, Canada"). For a convention, use the city of its venue. |
+| `city` | The city, with its state or province if it has one. In the US: "City, ST" (for example "Berkeley, CA"). In other countries: for example "Kitchener, ON" or "Tokyo". For a convention, use the city of its venue. |
+| `country` | "USA", "UK", or the full name of the country. Use the exact spelling that `list-collections.ts` shows when a collection already has this country, because a different spelling adds a second option to the country filter. Give both `city` and `country`, or neither. |
 | `slug` | The name in lowercase, with hyphens between words, and only ASCII letters and digits. Write "&" as "and". Keep "the". Example: "The Game Parlour" → `the-game-parlour`. |
 | `bggTag` | `null`, unless the user asks for BGG tags or sync for this collection. Then `Collection:-` and then the words of the name, joined by hyphens. Keep the capital letters. Remove characters other than letters and digits, and write "&" as "and". Example: "EBBG Con" → `Collection:-EBBG-Con`. |
 
@@ -84,7 +85,8 @@ Write the proposed row as a one-item JSON array, in the format of `upsert-collec
     "kind": "cafe",
     "isPrivate": false,
     "websiteUrl": "https://www.tabletoplibrary.com/",
-    "location": "Berkeley, CA",
+    "city": "Berkeley, CA",
+    "country": "USA",
     "bggTag": "Collection:-Tabletop-Library",
     "sourceKind": "json_api",
     "sourceConfig": {
