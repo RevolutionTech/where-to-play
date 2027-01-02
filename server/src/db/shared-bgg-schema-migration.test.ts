@@ -184,27 +184,34 @@ describe("moving games into the bgg schema", () => {
 });
 
 describe("a database with a game that has no BGG ID", () => {
-  it("fails the move, and keeps the old tables", async () => {
-    const databaseName = `${migrationDatabaseName}_no_id`;
+  const databaseName = `${migrationDatabaseName}_no_id`;
+  let other: postgres.Sql | undefined;
+
+  beforeAll(async () => {
     await admin.unsafe(`CREATE DATABASE ${databaseName}`);
     const url = new URL(adminUrl);
     url.pathname = `/${databaseName}`;
-    const other = postgres(url.href, { max: 1, onnotice: () => {} });
-    try {
-      for (const entry of journal.entries.slice(0, MOVE_TO_BGG_SCHEMA)) {
-        await applyMigration(other, entry);
-      }
-      await other`INSERT INTO where_to_play.games (name, bgg_id) VALUES ('Cafe House Trivia', NULL)`;
-      const entry = journal.entries[MOVE_TO_BGG_SCHEMA];
-      if (!entry) throw new Error("The journal has no migration to test.");
-
-      await expect(applyMigration(other, entry)).rejects.toThrow(/no bgg_id/);
-
-      const [stillThere] = await other`SELECT count(*)::int AS count FROM where_to_play.games`;
-      expect(stillThere?.count).toBe(1);
-    } finally {
-      await other.end();
-      await admin.unsafe(`DROP DATABASE ${databaseName}`);
+    other = postgres(url.href, { max: 1, onnotice: () => {} });
+    for (const entry of journal.entries.slice(0, MOVE_TO_BGG_SCHEMA)) {
+      await applyMigration(other, entry);
     }
+    await other`INSERT INTO where_to_play.games (name, bgg_id) VALUES ('Cafe House Trivia', NULL)`;
+  });
+
+  // Vitest runs this hook when beforeAll fails too, so the database does not stay behind.
+  afterAll(async () => {
+    await other?.end();
+    await admin.unsafe(`DROP DATABASE IF EXISTS ${databaseName}`);
+  });
+
+  it("fails the move, and keeps the old tables", async () => {
+    if (!other) throw new Error("The database was not set up.");
+    const entry = journal.entries[MOVE_TO_BGG_SCHEMA];
+    if (!entry) throw new Error("The journal has no migration to test.");
+
+    await expect(applyMigration(other, entry)).rejects.toThrow(/no bgg_id/);
+
+    const [stillThere] = await other`SELECT count(*)::int AS count FROM where_to_play.games`;
+    expect(stillThere?.count).toBe(1);
   });
 });
