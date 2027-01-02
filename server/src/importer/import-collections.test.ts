@@ -456,6 +456,26 @@ describe("importing a Google Sheet", () => {
     expect(report?.unmatchedNames).toEqual(["Tickettoride"]);
   });
 
+  it("finds a game when the source writes its name with a typographic apostrophe", async () => {
+    await addCollection("gamescape", "google_sheet", {
+      url: "https://docs.google.com/spreadsheets/d/sheet-1/edit",
+    });
+    const web = fakeWeb(
+      googleSheet("sheet-1", [["Game"], ["Don’t Tell"]]),
+      bggSearch("Don't Tell", 900002),
+      bggSearch("Don’t Tell", null),
+      bggSearch("dont tell", null),
+      bggThings({ bggId: 900002, name: "Don't Tell" }),
+      bggLogin,
+      bggAddTag,
+    );
+
+    await importWith(web);
+
+    expect(await gamesIn("gamescape")).toEqual(["Don't Tell"]);
+    expect(await db.select().from(unmatchedNames)).toEqual([]);
+  });
+
   it("deletes a pending unmatched name once a game has that name", async () => {
     await addCollection("gamescape", "google_sheet", {
       url: "https://docs.google.com/spreadsheets/d/sheet-1/edit",
