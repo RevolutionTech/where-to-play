@@ -410,15 +410,27 @@ export type SourceConfigByKind = {
   pdf: { url: string; fontSize?: { min: number; max: number } };
   tabletop_events: { username: string; libraryId: string };
   // nextPageRule selects the link to the next page of a list that has more than one page.
-  // pagination is for such a list with no such link. It requests the URL with this query parameter set to start, start + 1, and so on, until a page has no games.
+  // pagination is for such a list with no such link. It requests the URL with this query parameter set to start, start + step, and so on, until a page has no games. step is 1 by default. A list that pages by offset needs a larger step.
+  // form sends these fields as the form body of a POST. The pagination parameter is then one of the form fields, not a query parameter.
+  // htmlPath is for a response that is JSON: the dot-separated path to the string that holds the HTML.
   // removeRule removes the elements that it selects inside each game element, before the source reads the name. For example, it removes a shelf code in a child <strong>.
   web_page: {
     url: string;
+    htmlPath?: string;
     scraperRules: ScraperRule[];
     removeRule?: ScraperRule;
   } & (
-    | { nextPageRule?: ScraperRule; pagination?: never }
-    | { nextPageRule?: never; pagination: { param: string; start: number } }
+    | {
+        nextPageRule?: ScraperRule;
+        // A link is a GET, so a list with a next page rule takes no form.
+        form?: never;
+        pagination?: never;
+      }
+    | {
+        nextPageRule?: never;
+        form?: Record<string, string>;
+        pagination?: { param: string; start: number; step?: number };
+      }
   );
 };
 
