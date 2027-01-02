@@ -1,4 +1,4 @@
-import { and, asc, count, eq, exists, like, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, gt, gte, like, or, type SQL, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator } from "hono/validator";
 import type { AccessTokenVerifier } from "../auth/access-token";
@@ -14,6 +14,7 @@ import {
   gameNames,
   games,
   normalizeGameName,
+  playerCountVotes,
   wantToPlayGames,
 } from "../db/schema";
 import { privateNoStore } from "../private-no-store";
@@ -56,6 +57,9 @@ function isSort(value: unknown): value is CollectionGamesSort {
   return typeof value === "string" && Object.hasOwn(SORT_ORDERS, value);
 }
 
+/** A result with fewer votes on a number of players is not reliable. */
+const MIN_PLAYER_COUNT_VOTES = 5;
+
 const MIN_WEIGHT = 1;
 const MAX_WEIGHT = 5;
 
@@ -69,6 +73,8 @@ type CollectionGamesQuery = {
   q?: string;
   expansions?: boolean;
   players?: number;
+  /** Keep only games that voters find best with this number of players. */
+  bestAt?: number;
   maxPlaytime?: number;
   minWeight?: number;
   maxWeight?: number;
@@ -98,6 +104,7 @@ const collectionGamesQueryValidator = validator(
   (query, c): CollectionGamesQuery | Response => {
     const { q, expansions, wantToPlay, sort = "name" } = query;
     const players = positiveInteger(query.players);
+    const bestAt = positiveInteger(query.bestAt);
     const maxPlaytime = positiveInteger(query.maxPlaytime);
     const minWeight = weightBound(query.minWeight);
     const maxWeight = weightBound(query.maxWeight);
@@ -108,6 +115,7 @@ const collectionGamesQueryValidator = validator(
       (wantToPlay !== undefined && wantToPlay !== "true" && wantToPlay !== "false") ||
       !isSort(sort) ||
       players === null ||
+      bestAt === null ||
       maxPlaytime === null ||
       minWeight === null ||
       maxWeight === null ||
@@ -119,6 +127,7 @@ const collectionGamesQueryValidator = validator(
       q: q?.trim() || undefined,
       expansions: expansions === "true",
       players,
+      bestAt,
       maxPlaytime,
       minWeight,
       maxWeight,
@@ -194,6 +203,7 @@ export function createPlacesRoutes({ db, verifyAccessToken, visibility }: Places
           q,
           expansions: includeExpansions,
           players,
+          bestAt,
           maxPlaytime,
           minWeight,
           maxWeight,
@@ -214,6 +224,7 @@ export function createPlacesRoutes({ db, verifyAccessToken, visibility }: Places
           players === undefined
             ? undefined
             : sql`${players}::integer between ${games.minPlayers} and ${games.maxPlayers}`,
+          bestAt === undefined ? undefined : isBestAt(db, bestAt),
           maxPlaytime === undefined
             ? undefined
             : sql`${games.maxPlaytimeMinutes} <= ${maxPlaytime}::integer`,
@@ -287,6 +298,32 @@ function isOnWantToPlayList(db: Database, userId: string) {
       .select({ found: sql`1` })
       .from(wantToPlayGames)
       .where(and(eq(wantToPlayGames.userId, userId), eq(wantToPlayGames.bggId, games.bggId))),
+  );
+}
+
+/**
+ * Matches a game when "best" has more votes than each other answer for the number of players,
+ * and enough people voted on that number.
+ */
+function isBestAt(db: Database, playerCount: number) {
+  return exists(
+    db
+      .select({ found: sql`1` })
+      .from(playerCountVotes)
+      .where(
+        and(
+          eq(playerCountVotes.bggId, games.bggId),
+          sql`${playerCountVotes.playerCount} = ${playerCount}::integer`,
+          // A "plus" row is the vote on more players than this number.
+          eq(playerCountVotes.isPlus, false),
+          gt(playerCountVotes.bestVotes, playerCountVotes.recommendedVotes),
+          gt(playerCountVotes.bestVotes, playerCountVotes.notRecommendedVotes),
+          gte(
+            sql`${playerCountVotes.bestVotes} + ${playerCountVotes.recommendedVotes} + ${playerCountVotes.notRecommendedVotes}`,
+            MIN_PLAYER_COUNT_VOTES,
+          ),
+        ),
+      ),
   );
 }
 

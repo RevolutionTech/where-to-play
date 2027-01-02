@@ -11,6 +11,7 @@ import {
   collections,
   gameNames,
   games,
+  playerCountVotes,
   wantToPlayGames,
 } from "../db/schema";
 import { testDatabaseUrl } from "../test/database";
@@ -421,6 +422,11 @@ describe("GET /api/places/:slug/games", () => {
     "players=many",
     "players=",
     "players=2147483648",
+    "bestAt=0",
+    "bestAt=1.5",
+    "bestAt=many",
+    "bestAt=",
+    "bestAt=2147483648",
     "maxPlaytime=-5",
     "maxPlaytime=2147483648",
     "page=0",
@@ -444,6 +450,95 @@ describe("GET /api/places/:slug/games", () => {
 
     expect(response.status).toBe(400);
     expect(response.headers.get("Cache-Control")).toBe(PRIVATE_NO_STORE);
+  });
+});
+
+describe("the Best at filter", () => {
+  async function addVotes(
+    bggId: number,
+    playerCount: number,
+    votes: { best: number; recommended: number; notRecommended: number; isPlus?: boolean },
+  ) {
+    await db.insert(playerCountVotes).values({
+      bggId,
+      playerCount,
+      isPlus: votes.isPlus ?? false,
+      bestVotes: votes.best,
+      recommendedVotes: votes.recommended,
+      notRecommendedVotes: votes.notRecommended,
+    });
+  }
+
+  const mostlyBest = { best: 10, recommended: 5, notRecommended: 1 };
+
+  it("keeps the games that are best with the number of players", async () => {
+    await addVotes(CATAN, 4, mostlyBest);
+    await addVotes(AZUL, 2, mostlyBest);
+
+    expect(await listGames("?bestAt=4")).toMatchObject({ total: 1, results: [{ bggId: CATAN }] });
+  });
+
+  it("finds a game under each number of players that it is best with", async () => {
+    await addVotes(CATAN, 3, mostlyBest);
+    await addVotes(CATAN, 4, mostlyBest);
+
+    expect(await listedIds("?bestAt=3")).toEqual([CATAN]);
+    expect(await listedIds("?bestAt=4")).toEqual([CATAN]);
+  });
+
+  it.each([
+    ["recommended has more votes", { best: 5, recommended: 10, notRecommended: 1 }],
+    ["not recommended has more votes", { best: 5, recommended: 1, notRecommended: 10 }],
+    ["recommended has equal votes", { best: 5, recommended: 5, notRecommended: 1 }],
+    ["not recommended has equal votes", { best: 5, recommended: 1, notRecommended: 5 }],
+  ])("leaves out a game when %s", async (_reason, votes) => {
+    await addVotes(CATAN, 4, votes);
+
+    expect(await listedIds("?bestAt=4")).toEqual([]);
+  });
+
+  it("keeps a game when 5 people voted on the number of players", async () => {
+    await addVotes(CATAN, 4, { best: 3, recommended: 1, notRecommended: 1 });
+
+    expect(await listedIds("?bestAt=4")).toEqual([CATAN]);
+  });
+
+  it("leaves out a game when only 4 people voted on the number of players", async () => {
+    await addVotes(CATAN, 4, { best: 3, recommended: 1, notRecommended: 0 });
+
+    expect(await listedIds("?bestAt=4")).toEqual([]);
+  });
+
+  it("does not count the votes on another number of players", async () => {
+    await addVotes(CATAN, 4, { best: 3, recommended: 1, notRecommended: 0 });
+    await addVotes(CATAN, 3, mostlyBest);
+
+    expect(await listedIds("?bestAt=4")).toEqual([]);
+  });
+
+  it("does not count the vote on more players than the number", async () => {
+    await addVotes(CATAN, 4, { ...mostlyBest, isPlus: true });
+
+    expect(await listedIds("?bestAt=4")).toEqual([]);
+  });
+
+  it("leaves out a game with no votes", async () => {
+    expect(await listedIds("?bestAt=4")).toEqual([]);
+  });
+
+  it("works together with the other filters", async () => {
+    await addVotes(CATAN, 2, mostlyBest);
+    await addVotes(AZUL, 2, mostlyBest);
+    await addVotes(BRASS, 2, mostlyBest);
+
+    // Catan is for 3 or 4 players, and Brass is too heavy.
+    expect(await listedIds("?bestAt=2&players=2&maxWeight=3")).toEqual([AZUL]);
+  });
+
+  it("matches nothing for a number of players that is too large for the column", async () => {
+    await addVotes(CATAN, 4, mostlyBest);
+
+    expect(await listGames("?bestAt=2147483647")).toMatchObject({ total: 0, results: [] });
   });
 });
 

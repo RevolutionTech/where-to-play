@@ -183,6 +183,7 @@ describe("the page of a collection", () => {
     expect(lastGamesQuery()).toEqual({ page: "1" });
 
     select("Players", "4");
+    select("Best at", "2");
     select("Maximum playtime", "90");
     select("Sort by", "rating");
     fireEvent.click(screen.getByRole("switch", { name: "Include expansions" }));
@@ -194,6 +195,7 @@ describe("the page of a collection", () => {
       expect(lastGamesQuery()).toEqual({
         q: "cat",
         players: "4",
+        bestAt: "2",
         maxPlaytime: "90",
         sort: "rating",
         expansions: "true",
@@ -203,6 +205,7 @@ describe("the page of a collection", () => {
     expect(router.state.location.search).toEqual({
       q: "cat",
       players: 4,
+      bestAt: 2,
       maxPlaytime: 90,
       sort: "rating",
       expansions: true,
@@ -219,6 +222,39 @@ describe("the page of a collection", () => {
     select("Sort by", "name");
 
     await vi.waitFor(() => expect(router.state.location.searchStr).toBe(""));
+  });
+
+  it("shows the Best at value of the address", async () => {
+    const { lastGamesQuery } = stubServer();
+
+    renderApp("/places/parlour?bestAt=1", fakeAuth(alice).auth);
+    await gameRow();
+
+    const bestAt = screen.getByRole("combobox", { name: "Best at" });
+    expect(bestAt).toHaveValue("1");
+    expect(bestAt).toHaveDisplayValue("1 player");
+    expect(lastGamesQuery()).toEqual({ bestAt: "1", page: "1" });
+  });
+
+  it("explains the Best at filter on request, and changes no filter", async () => {
+    const { paths } = stubServer();
+    const router = renderApp("/places/parlour", fakeAuth(alice).auth);
+    await gameRow();
+    const gamesRequests = () => paths().filter((path) => path.endsWith("/games")).length;
+    const requestsBefore = gamesRequests();
+    expect(screen.queryByRole("dialog", { name: "Best at" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "About the Best at filter" }));
+
+    const help = await screen.findByRole("dialog", { name: "Best at" });
+    expect(help).toHaveTextContent(
+      "We leave out a game when fewer than 5 people voted on that number of players.",
+    );
+    fireEvent.keyDown(help, { key: "Escape" });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Best at" })).toBeNull());
+    await settle();
+    expect(router.state.location.searchStr).toBe("");
+    expect(gamesRequests()).toBe(requestsBefore);
   });
 
   it("shows no weight for a game with an unknown weight", async () => {
