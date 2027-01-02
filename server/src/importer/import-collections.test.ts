@@ -590,6 +590,56 @@ describe("importing a web page", () => {
     expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 2 });
     expect(web.requests.filter(({ url }) => url.hostname === "cafe.example")).toHaveLength(2);
   });
+
+  it("reads numbered pages until a page with no games, and keeps the other query parameters", async () => {
+    await addCollection("cafe", "web_page", {
+      url: "https://cafe.example/games?view=all",
+      scraperRules: [{ element: "li" }],
+      pagination: { param: "page", start: 1 },
+    });
+    await addGame("Catan", 13);
+    await addGame("Azul", 230802);
+    await addGame("Splendor", 148228);
+    const web = fakeWeb(
+      webPage("https://cafe.example/games?view=all&page=1", `<li>Catan</li><li>Azul</li>`),
+      webPage("https://cafe.example/games?view=all&page=2", `<li>Splendor</li>`),
+      webPage("https://cafe.example/games?view=all&page=3", `<p>No games</p>`),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 3 });
+    expect(await gamesIn("cafe")).toEqual(["Azul", "Catan", "Splendor"]);
+    expect(
+      web.requests
+        .filter(({ url }) => url.hostname === "cafe.example")
+        .map(({ url }) => url.search),
+    ).toEqual(["?view=all&page=1", "?view=all&page=2", "?view=all&page=3"]);
+  });
+
+  it("fails, and keeps the collection's games, when the site ignores the page number", async () => {
+    const collection = await addCollection("cafe", "web_page", {
+      url: "https://cafe.example/games",
+      scraperRules: [{ element: "li" }],
+      pagination: { param: "page", start: 1 },
+    });
+    const azul = await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
+    const web = fakeWeb((url) =>
+      url.hostname === "cafe.example" ? new Response(`<li>Catan</li>`) : undefined,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringContaining('may ignore the "page" parameter'),
+    });
+    expect(await gamesIn("cafe")).toEqual(["Azul"]);
+  });
 });
 
 describe("importing a Tabletop.Events library", () => {

@@ -10,7 +10,7 @@ The site also refuses old browsers: it returns HTTP 406 to the Chrome 119 User-A
 
 ## Decision
 
-- **An optional `nextPageRule` selects the link to the next page.** It is one scraper rule, applied to the whole page. The source reads the `href` of the first element that it selects, relative to the current page, and reads that page with the same scraper rules. It stops at a page that has no such link.
+- **An optional `nextPageRule` selects the link to the next page.** It is one scraper rule, applied to the whole page. The source reads the `href` of the first element that it selects, relative to the current page, and reads that page with the same scraper rules. It stops at a page that has no such link. For a list with page numbers and no such link, see [0030](0030-web-page-page-numbers.md).
 - **The source waits 1 second between pages**, so a long list does not send a burst of requests to a small site.
 - **The source stops at a page that it already read, and fails after 200 pages.** A pager that links back to an earlier page, or that never ends, cannot make the import loop.
 - **The User-Agent is a current Chrome version.** Update it when a site refuses it as too old.

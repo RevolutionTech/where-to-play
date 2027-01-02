@@ -8,28 +8,23 @@ import type { SourceGame } from "./index";
 export const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
 
-// Stops a list whose "next" links never end, for example a calendar or a broken pager.
+// Stops a list that never ends, for example a calendar, a broken pager, or a site that ignores the
+// page number.
 const MAX_PAGES = 200;
 const PAGE_GAP_MS = 1000;
 
 /**
  * Each scraper rule selects elements inside the elements that the rule before it selected. The
  * text of each element that the last rule selects is one game name. With a next page rule, the
- * games of each following page are read too. With a remove rule, the source removes the matching
- * child elements from each element before it reads the name.
+ * games of each following page are read too. With pagination, the source reads numbered pages until
+ * a page has no games. With a remove rule, the source removes the matching child elements from each
+ * element before it reads the name.
  */
 export async function fetchWebPage(
-  { url, scraperRules, nextPageRule, removeRule }: SourceConfigByKind["web_page"],
+  { url, scraperRules, nextPageRule, pagination, removeRule }: SourceConfigByKind["web_page"],
   { fetch, sleep }: { fetch: Fetch; sleep: Sleep },
 ): Promise<SourceGame[]> {
-  const sourceGames: SourceGame[] = [];
-  const readUrls = new Set<string>();
-  let pageUrl: string | undefined = url;
-  while (pageUrl && !readUrls.has(pageUrl)) {
-    if (readUrls.size === MAX_PAGES) throw new Error(`The list has more than ${MAX_PAGES} pages.`);
-    if (readUrls.size > 0) await sleep(PAGE_GAP_MS);
-    readUrls.add(pageUrl);
-
+  async function readPage(pageUrl: string) {
     const response = await ensureOk(
       await fetch(pageUrl, { headers: { "User-Agent": BROWSER_USER_AGENT } }),
     );
@@ -37,13 +32,42 @@ export async function fetchWebPage(
 
     let selected = $.root().children();
     for (const rule of scraperRules) selected = selected.find(toCssSelector(rule));
-    for (const element of selected.toArray()) {
+    const games: SourceGame[] = selected.toArray().map((element) => {
       if (removeRule) $(element).find(toCssSelector(removeRule)).remove();
-      sourceGames.push({ name: $(element).text().replace(/\s+/g, " "), bggId: null });
-    }
-
+      return { name: $(element).text().replace(/\s+/g, " "), bggId: null };
+    });
     const nextHref = nextPageRule && $(toCssSelector(nextPageRule)).first().attr("href");
-    pageUrl = nextHref ? new URL(nextHref, pageUrl).href : undefined;
+    return { games, nextUrl: nextHref ? new URL(nextHref, pageUrl).href : undefined };
+  }
+
+  const sourceGames: SourceGame[] = [];
+  if (pagination) {
+    for (let pageCount = 0; ; pageCount++) {
+      if (pageCount === MAX_PAGES) {
+        throw new Error(
+          `The page limit of ${MAX_PAGES} pages was reached. The site may ignore the "${pagination.param}" parameter.`,
+        );
+      }
+      if (pageCount > 0) await sleep(PAGE_GAP_MS);
+      const pageUrl = new URL(url);
+      pageUrl.searchParams.set(pagination.param, String(pagination.start + pageCount));
+      const { games } = await readPage(pageUrl.href);
+      if (games.length === 0) break;
+      sourceGames.push(...games);
+    }
+  } else {
+    const readUrls = new Set<string>();
+    let pageUrl: string | undefined = url;
+    while (pageUrl && !readUrls.has(pageUrl)) {
+      if (readUrls.size === MAX_PAGES) {
+        throw new Error(`The list has more than ${MAX_PAGES} pages.`);
+      }
+      if (readUrls.size > 0) await sleep(PAGE_GAP_MS);
+      readUrls.add(pageUrl);
+      const page = await readPage(pageUrl);
+      sourceGames.push(...page.games);
+      pageUrl = page.nextUrl;
+    }
   }
   return sourceGames;
 }
