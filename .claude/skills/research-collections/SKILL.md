@@ -99,7 +99,7 @@ Some extra rules for a batch:
 
 - **More than one location.** If one library serves more than one location, and the website does not say which, give the collection to the main location. Usually that is the original or the largest location. Ask the user if that is not clear.
 - **Only confirmed locations.** Add a location only if its own website confirms it. Do not add a location that you know only from an old list.
-- **A convention.** Use the convention's name without a year, so the slug and the BGG tag stay correct for each edition. Use the city of the venue as the location.
+- **A convention.** Use the convention's name without a year, so the slug and the BGG tag stay correct for each edition. Use the city and the country of the venue.
 
 Then show the proposal as in Step 6 of `add-collection`: one table with a row for each collection, the source config of each, and the preview counts. Wait for the user to approve it.
 
@@ -131,7 +131,7 @@ First, finish the tracker sheet:
 
 End with:
 
-1. A table of the added collections: the name, the location, the source, and the number of games in the collection now.
+1. A table of the added collections: the name, the city, the country, the source, and the number of games in the collection now.
 2. The tag status, and the number of names that are still pending.
 3. Each candidate that you did not add, with the reason, grouped as in Step 4.
 4. The collections that were already in Where to Play.

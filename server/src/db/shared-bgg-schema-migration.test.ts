@@ -1,56 +1,21 @@
-import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import postgres from "postgres";
+import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { testDatabaseUrl } from "../test/database";
+import { applyMigration, createDatabaseBeforeMigration } from "../test/migrations";
 
 // Migration 0012 moves games and game names into the "bgg" schema and keys collection_games by
 // BGG ID. This test applies the migrations before it to a database of its own, adds data in the
 // old shape, and applies 0012 to that data.
 const MOVE_TO_BGG_SCHEMA = 12;
 
-type JournalEntry = { tag: string };
+type OldDatabase = Awaited<ReturnType<typeof createDatabaseBeforeMigration>>;
 
-function migrationStatements(entry: JournalEntry) {
-  return readFileSync(`./drizzle/${entry.tag}.sql`, "utf8")
-    .split("--> statement-breakpoint")
-    .map((statement) => statement.trim())
-    .filter((statement) => statement !== "");
-}
-
-const journal: { entries: JournalEntry[] } = JSON.parse(
-  readFileSync("./drizzle/meta/_journal.json", "utf8"),
-);
-
-const adminUrl = new URL(testDatabaseUrl());
-const migrationDatabaseName = `where_to_play_migration_${randomUUID().replaceAll("-", "")}`;
-const migrationDatabaseUrl = new URL(adminUrl);
-migrationDatabaseUrl.pathname = `/${migrationDatabaseName}`;
-
-const admin = postgres(adminUrl.href, { max: 1 });
+let database: OldDatabase;
 let sql: postgres.Sql;
-
-beforeAll(async () => {
-  await admin.unsafe(`CREATE DATABASE ${migrationDatabaseName}`);
-  sql = postgres(migrationDatabaseUrl.href, { max: 1, onnotice: () => {} });
-});
-
-afterAll(async () => {
-  await sql.end();
-  await admin.unsafe(`DROP DATABASE ${migrationDatabaseName}`);
-  await admin.end();
-});
-
-async function applyMigration(connection: postgres.Sql, entry: JournalEntry) {
-  await connection.begin(async (transaction) => {
-    for (const statement of migrationStatements(entry)) await transaction.unsafe(statement);
-  });
-}
 
 describe("moving games into the bgg schema", () => {
   beforeAll(async () => {
-    for (const entry of journal.entries.slice(0, MOVE_TO_BGG_SCHEMA))
-      await applyMigration(sql, entry);
+    database = await createDatabaseBeforeMigration(MOVE_TO_BGG_SCHEMA);
+    sql = database.sql;
 
     // The internal IDs (1, 2, 3) differ from the BGG IDs on purpose.
     await sql`
@@ -76,9 +41,11 @@ describe("moving games into the bgg schema", () => {
         ON (c.slug = 'parlour' AND g.bgg_id IN (13, 822))
         OR (c.slug = 'kublacon' AND g.bgg_id IN (13, 230802))`;
 
-    const entry = journal.entries[MOVE_TO_BGG_SCHEMA];
-    if (!entry) throw new Error("The journal has no migration to test.");
-    await applyMigration(sql, entry);
+    await applyMigration(sql, MOVE_TO_BGG_SCHEMA);
+  });
+
+  afterAll(async () => {
+    await database?.drop();
   });
 
   it("keeps every game, with its details, under its BGG ID", async () => {
@@ -184,34 +151,22 @@ describe("moving games into the bgg schema", () => {
 });
 
 describe("a database with a game that has no BGG ID", () => {
-  const databaseName = `${migrationDatabaseName}_no_id`;
-  let other: postgres.Sql | undefined;
+  let other: OldDatabase;
 
   beforeAll(async () => {
-    await admin.unsafe(`CREATE DATABASE ${databaseName}`);
-    const url = new URL(adminUrl);
-    url.pathname = `/${databaseName}`;
-    other = postgres(url.href, { max: 1, onnotice: () => {} });
-    for (const entry of journal.entries.slice(0, MOVE_TO_BGG_SCHEMA)) {
-      await applyMigration(other, entry);
-    }
-    await other`INSERT INTO where_to_play.games (name, bgg_id) VALUES ('Cafe House Trivia', NULL)`;
+    other = await createDatabaseBeforeMigration(MOVE_TO_BGG_SCHEMA);
+    await other.sql`INSERT INTO where_to_play.games (name, bgg_id) VALUES ('Cafe House Trivia', NULL)`;
   });
 
   // Vitest runs this hook when beforeAll fails too, so the database does not stay behind.
   afterAll(async () => {
-    await other?.end();
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${databaseName}`);
+    await other?.drop();
   });
 
   it("fails the move, and keeps the old tables", async () => {
-    if (!other) throw new Error("The database was not set up.");
-    const entry = journal.entries[MOVE_TO_BGG_SCHEMA];
-    if (!entry) throw new Error("The journal has no migration to test.");
+    await expect(applyMigration(other.sql, MOVE_TO_BGG_SCHEMA)).rejects.toThrow(/no bgg_id/);
 
-    await expect(applyMigration(other, entry)).rejects.toThrow(/no bgg_id/);
-
-    const [stillThere] = await other`SELECT count(*)::int AS count FROM where_to_play.games`;
+    const [stillThere] = await other.sql`SELECT count(*)::int AS count FROM where_to_play.games`;
     expect(stillThere?.count).toBe(1);
   });
 });

@@ -198,8 +198,10 @@ export function CollectionFacts({ collection }: { collection: Collection }) {
         </Badge>
       ) : null}
       <CollectionKindBadge kind={collection.kind} />
-      {collection.location ? (
-        <span className="text-sm text-muted-foreground">{collection.location}</span>
+      {collection.city ? (
+        <span className="text-sm text-muted-foreground">
+          {collection.city}, {collection.country}
+        </span>
       ) : null}
     </>
   );

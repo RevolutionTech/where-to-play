@@ -20,7 +20,8 @@ const parlour = {
   name: "The Game Parlour",
   kind: "cafe",
   websiteUrl: "https://gameparlour.example",
-  location: "San Francisco, CA",
+  city: "San Francisco, CA",
+  country: "USA",
   isPrivate: false,
   lastImportedAt: "2026-12-28T12:00:00.000Z",
   gameCount: 412,
@@ -33,7 +34,8 @@ const secretShelf = {
   name: "Sample Shelf",
   kind: "individual",
   websiteUrl: null,
-  location: null,
+  city: null,
+  country: null,
   isPrivate: true,
 };
 
@@ -118,7 +120,7 @@ describe("the page of a collection", () => {
 
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("The Game Parlour");
     expect(screen.getByText("Cafe")).toBeInTheDocument();
-    expect(screen.getByText("San Francisco, CA")).toBeInTheDocument();
+    expect(screen.getByText("San Francisco, CA, USA")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Visit website" })).toHaveAttribute(
       "href",
       "https://gameparlour.example",

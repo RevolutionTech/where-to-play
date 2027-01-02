@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-The proposal has kind "cafe" and location "Toronto, ON, Canada".
+The proposal has kind "cafe" and city "Toronto, ON" and country "Canada".

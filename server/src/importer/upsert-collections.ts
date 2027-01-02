@@ -10,6 +10,7 @@ export type CollectionInput = typeof collections.$inferInsert;
  * database agree again after the next tag sync.
  */
 export async function upsertCollections(db: Database, collectionList: CollectionInput[]) {
+  refuseLocation(collectionList);
   await db.transaction(async (tx) => {
     const existing = await tx
       .select({ id: collections.id, slug: collections.slug, bggTag: collections.bggTag })
@@ -31,7 +32,8 @@ export async function upsertCollections(db: Database, collectionList: Collection
           kind: sql`excluded.kind`,
           isPrivate: sql`excluded.is_private`,
           websiteUrl: sql`excluded.website_url`,
-          location: sql`excluded.location`,
+          city: sql`excluded.city`,
+          country: sql`excluded.country`,
           bggTag: sql`excluded.bgg_tag`,
           sourceKind: sql`excluded.source_kind`,
           sourceConfig: sql`excluded.source_config`,
@@ -49,4 +51,15 @@ export async function upsertCollections(db: Database, collectionList: Collection
         await tx.delete(bggTagRemovals).where(eq(bggTagRemovals.bggTag, before.bggTag));
     }
   });
+}
+
+// The insert ignores "location", so a list with it would erase the city and the country.
+function refuseLocation(collectionList: CollectionInput[]) {
+  const slugs = collectionList
+    .filter((collection) => "location" in collection)
+    .map((collection) => collection.slug);
+  if (slugs.length === 0) return;
+  throw new Error(
+    `Replace "location" with "city" and "country" in these collections: ${slugs.join(", ")}.`,
+  );
 }

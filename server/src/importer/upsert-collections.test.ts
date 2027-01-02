@@ -118,4 +118,41 @@ describe("upserting collections", () => {
       .sort();
     expect(addedGameIds).toEqual([1, 2]);
   });
+
+  it("saves the city and the country, and changes them on the next upsert", async () => {
+    await upsertCollections(db, [
+      { ...collectionInput("cafe-a", null), city: "Kitchener, ON", country: "Canada" },
+    ]);
+    await upsertCollections(db, [
+      { ...collectionInput("cafe-a", null), city: "Oakland, CA", country: "USA" },
+    ]);
+
+    const [saved] = await db.select().from(collections);
+    expect(saved).toMatchObject({
+      city: "Oakland, CA",
+      country: "USA",
+      location: "Oakland, CA, USA",
+    });
+  });
+
+  it("refuses a list with a location, and writes nothing", async () => {
+    await upsertCollections(db, [
+      { ...collectionInput("cafe-a", null), city: "Oakland, CA", country: "USA" },
+    ]);
+    // A list file is JSON, so no type check stops the old key.
+    const oldList = [
+      { ...collectionInput("cafe-a", null), location: "Oakland, CA" },
+      collectionInput("cafe-b", null),
+      { ...collectionInput("cafe-c", null), location: null },
+    ];
+
+    await expect(upsertCollections(db, oldList)).rejects.toThrow(
+      /"city" and "country" in these collections: cafe-a, cafe-c\./,
+    );
+
+    const saved = await db.select().from(collections);
+    expect(saved.map(({ slug, city, country }) => ({ slug, city, country }))).toEqual([
+      { slug: "cafe-a", city: "Oakland, CA", country: "USA" },
+    ]);
+  });
 });

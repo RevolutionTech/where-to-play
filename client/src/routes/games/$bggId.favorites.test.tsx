@@ -24,8 +24,22 @@ const catan = {
   imageUrl: null,
   bggUrl: "https://boardgamegeek.com/boardgame/13",
   collections: [
-    { slug: "kublacon", name: "KublaCon", kind: "convention", websiteUrl: null, location: null },
-    { slug: "parlour", name: "The Game Parlour", kind: "cafe", websiteUrl: null, location: null },
+    {
+      slug: "kublacon",
+      name: "KublaCon",
+      kind: "convention",
+      websiteUrl: null,
+      city: null,
+      country: null,
+    },
+    {
+      slug: "parlour",
+      name: "The Game Parlour",
+      kind: "cafe",
+      websiteUrl: null,
+      city: null,
+      country: null,
+    },
   ],
   digitalImplementations: [
     { bggFamilyId: 70360, name: "Board Game Arena" },

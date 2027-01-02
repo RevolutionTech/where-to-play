@@ -448,8 +448,14 @@ export const collections = whereToPlay.table(
     // The public site must never show a private collection or its name.
     isPrivate: boolean("is_private").notNull().default(false),
     websiteUrl: text("website_url"),
-    // Free text for people to read, for example "Oakland, CA". It is not parsed or filtered.
-    location: text("location"),
+    // The city can include a state or province, for example "Oakland, CA".
+    city: text("city"),
+    // The site filters by exact country name, so each country has one spelling: "USA", "UK".
+    country: text("country"),
+    // Kept for bg-shortlist, which reads it. See docs/decisions/0034-city-and-country.md.
+    location: text("location").generatedAlwaysAs(
+      (): SQL => sql`${collections.city} || ', ' || ${collections.country}`,
+    ),
     bggTag: text("bgg_tag").unique(),
     sourceKind: sourceKind("source_kind").notNull(),
     sourceConfig: jsonb("source_config").$type<SourceConfig>().notNull(),
@@ -457,7 +463,14 @@ export const collections = whereToPlay.table(
     lastImportedAt: timestamp("last_imported_at", { withTimezone: true }),
     ...timestamps,
   },
-  () => readableByBgShortlist("collections"),
+  (table) => [
+    // A check passes when it is NULL, so each case tests for null explicitly.
+    check(
+      "collections_city_and_country",
+      sql`(${table.city} is null and ${table.country} is null) or (${table.city} is not null and ${table.country} is not null and ${table.city} ~ '[^[:space:]]' and ${table.country} ~ '[^[:space:]]')`,
+    ),
+    ...readableByBgShortlist("collections"),
+  ],
 );
 
 export const collectionGames = whereToPlay.table(

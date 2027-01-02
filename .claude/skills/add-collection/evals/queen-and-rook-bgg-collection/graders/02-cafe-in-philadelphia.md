@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-The proposal has kind "cafe" and location "Philadelphia, PA".
+The proposal has kind "cafe" and city "Philadelphia, PA" and country "USA".

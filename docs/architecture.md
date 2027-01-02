@@ -79,3 +79,5 @@ This repo owns the `bgg` schema and the sync that writes it. It holds BGG games,
 Keep each change to `bgg` compatible with bg-shortlist. Add columns and tables freely. Do not rename, drop, or change the type of a column or table before you coordinate with bg-shortlist. See [0011](decisions/0011-shared-bgg-schema.md).
 
 bg-shortlist also reads two tables in the `where_to_play` schema: `collections` and `collection_games`. It uses the same two roles, and it needs only these columns: `collections.id`, `name`, `kind`, `location`, and `is_private`; and `collection_games.collection_id` and `bgg_id`. Do not rename, drop, or change the type of them before you coordinate with bg-shortlist. Every other table in `where_to_play` has row level security and no policy, so these roles cannot read it. Turn on row level security on each new table. See [0013](decisions/0013-shared-collections-read-access.md).
+
+A collection has a `city` and a `country`. `location` is a generated column, `city, country`, that stays for bg-shortlist. See [0034](decisions/0034-city-and-country.md).
