@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeWeb, geekItems, noSleep, type Route } from "../test/fake-web";
 import { BggClient } from "./client";
 
@@ -20,6 +20,7 @@ async function sleepsDuringRequests(statuses: { count: number; status: number })
     fetch: web.fetch,
     sleep: async (milliseconds) => {
       sleeps.push(milliseconds);
+      vi.setSystemTime(Date.now() + milliseconds);
     },
     minRequestGapMs: 1000,
   });
@@ -28,22 +29,27 @@ async function sleepsDuringRequests(statuses: { count: number; status: number })
 }
 
 describe("the request gap", () => {
+  // Only the fake sleep moves the date, so the speed of the computer cannot change the waits.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("grows after a 429 answer, and stays longer for later requests", async () => {
     const sleeps = await sleepsDuringRequests({ count: 1, status: 429 });
 
-    // The backoff wait comes first. Each later request then waits the longer gap.
-    const gapSleeps = sleeps.slice(1);
-    expect(gapSleeps.length).toBeGreaterThanOrEqual(2);
-    for (const gapSleep of gapSleeps) {
-      expect(gapSleep).toBeGreaterThan(1400);
-      expect(gapSleep).toBeLessThanOrEqual(1500);
-    }
+    // The backoff wait also covers the gap before the retry, so the retry adds no wait.
+    // Each of the two later requests then waits the longer gap.
+    expect(sleeps).toEqual([2000, 1500, 1500]);
   });
 
   it("stays the same after a 503 answer", async () => {
     const sleeps = await sleepsDuringRequests({ count: 1, status: 503 });
 
-    for (const gapSleep of sleeps.slice(1)) expect(gapSleep).toBeLessThanOrEqual(1000);
+    expect(sleeps).toEqual([2000, 1000, 1000]);
   });
 });
 
