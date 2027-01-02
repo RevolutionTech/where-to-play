@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import type { InferRequestType, InferResponseType } from "hono/client";
 import { ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import { BestAtHelp } from "@/components/best-at-help";
 import { BggAccountDialog } from "@/components/bgg-account-dialog";
 import { CollectionFacts, FavoritePlaces } from "@/components/favorite-places";
 import { FilterSwitch } from "@/components/filter-switch";
@@ -47,6 +48,7 @@ type CollectionSearch = {
   q?: string;
   expansions?: true;
   players?: number;
+  bestAt?: number;
   maxPlaytime?: number;
   minWeight?: number;
   maxWeight?: number;
@@ -96,6 +98,7 @@ export const Route = createFileRoute("/places/$slug")({
     q: typeof search.q === "string" && search.q.trim() !== "" ? search.q.trim() : undefined,
     expansions: search.expansions === true || search.expansions === "true" ? true : undefined,
     players: wholeNumber(search.players, 1),
+    bestAt: wholeNumber(search.bestAt, 1),
     maxPlaytime: wholeNumber(search.maxPlaytime, 1),
     ...weightRange(search.minWeight, search.maxWeight),
     wantToPlay: search.wantToPlay === true || search.wantToPlay === "true" ? true : undefined,
@@ -236,6 +239,7 @@ function SignedInGameList({ slug, auth, userId }: { slug: string; auth: Auth; us
       search.q,
       search.expansions,
       search.players,
+      search.bestAt,
       search.maxPlaytime,
       search.minWeight,
       search.maxWeight,
@@ -251,6 +255,7 @@ function SignedInGameList({ slug, auth, userId }: { slug: string; auth: Auth; us
           q: search.q,
           expansions: search.expansions,
           players: search.players,
+          bestAt: search.bestAt,
           maxPlaytime: search.maxPlaytime,
           minWeight: search.minWeight,
           maxWeight: search.maxWeight,
@@ -291,6 +296,15 @@ function SignedInGameList({ slug, auth, userId }: { slug: string; auth: Auth; us
           choiceLabel={(count) => String(count)}
           value={search.players}
           onChange={(players) => setFilter({ players })}
+        />
+        <NumberFilter
+          id="best-at"
+          label="Best at"
+          choices={PLAYER_COUNTS}
+          choiceLabel={(count) => countOf(count, "player")}
+          value={search.bestAt}
+          onChange={(bestAt) => setFilter({ bestAt })}
+          help={<BestAtHelp />}
         />
         <NumberFilter
           id="max-playtime"
@@ -411,6 +425,7 @@ function NumberFilter(props: {
   choiceLabel: (choice: number) => string;
   value: number | undefined;
   onChange: (value: number | undefined) => void;
+  help?: ReactNode;
 }) {
   // A shared URL can have a number that is not a usual choice.
   const choices =
@@ -432,6 +447,7 @@ function NumberFilter(props: {
           </NativeSelectOption>
         ))}
       </NativeSelect>
+      {props.help}
     </div>
   );
 }
