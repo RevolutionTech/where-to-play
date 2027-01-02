@@ -8,7 +8,7 @@ Some sites give a list as plain HTML pages that take a page number, with no "nex
 
 ## Decision
 
-- **An optional `pagination` setting counts pages with a query parameter.** It is `{ "param": "page", "start": 1 }`, as for `json_api` ([0008](0008-json-api-source.md)). The source requests the URL with `param` set to `start`, then `start + 1`, and so on. It keeps the other query parameters of the URL.
+- **An optional `pagination` setting counts pages with a query parameter.** It is `{ "param": "page", "start": 1 }`, as for `json_api` ([0008](0008-json-api-source.md)). The source requests the URL with `param` set to `start`, then `start + 1`, and so on. It keeps the other query parameters of the URL. [0033](0033-web-page-form-and-json-html.md) adds a step other than 1, and a parameter in a form body.
 - **The source stops at the first page on which the scraper rules select no element.**
 - **The source waits 1 second between pages, and fails after 200 pages.** A site that ignores the parameter cannot make the import loop.
 - **A config has `pagination` or `nextPageRule`, not both.** The config type does not allow both.

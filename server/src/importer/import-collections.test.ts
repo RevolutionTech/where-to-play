@@ -661,6 +661,95 @@ describe("importing a web page", () => {
     });
     expect(await gamesIn("cafe")).toEqual(["Azul"]);
   });
+
+  it("reads HTML from JSON answers to a form POST, and pages by offset in the form", async () => {
+    await addCollection("library", "web_page", {
+      url: "https://library.example/get-items",
+      form: { library_id: "1234567" },
+      htmlPath: "page.item-info",
+      scraperRules: [{ element: "div", attributes: { class: "item-title" } }],
+      pagination: { param: "offset", start: 0, step: 2 },
+    });
+    await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    await addGame("Splendor", 148228);
+    const pages: Record<string, string> = {
+      "0": `<div class="item-title">Catan</div><div class="item-title">Azul</div>`,
+      "2": `<div class="item-title">Splendor</div>`,
+      "4": "",
+    };
+    const web = fakeWeb(
+      (url, init) => {
+        if (url.href !== "https://library.example/get-items" || init.method !== "POST") {
+          return undefined;
+        }
+        const fields = new URLSearchParams(String(init.body));
+        if (fields.get("library_id") !== "1234567") return undefined;
+        const html = pages[fields.get("offset") ?? ""];
+        return html === undefined ? undefined : Response.json({ page: { "item-info": html } });
+      },
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 3 });
+    expect(await gamesIn("library")).toEqual(["Azul", "Catan", "Splendor"]);
+  });
+
+  it("fails, and keeps the collection's games, when a JSON answer has no HTML at the path", async () => {
+    const collection = await addCollection("library", "web_page", {
+      url: "https://library.example/get-items",
+      form: { library_id: "1234567" },
+      htmlPath: "item-info",
+      scraperRules: [{ element: "li" }],
+      pagination: { param: "offset", start: 0, step: 50 },
+    });
+    const azul = await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
+    const web = fakeWeb((url, init) => {
+      if (url.hostname !== "library.example") return undefined;
+      const offset = new URLSearchParams(String(init.body)).get("offset");
+      return Response.json(
+        offset === "0"
+          ? { outcome: "success", "item-info": "<li>Catan</li>" }
+          : { outcome: "fail", error: ["Unknown library"] },
+      );
+    });
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringContaining('no HTML at "item-info"'),
+    });
+    expect(await gamesIn("library")).toEqual(["Azul"]);
+  });
+
+  it("puts an offset that grows by the step in the query string when there is no form", async () => {
+    await addCollection("cafe", "web_page", {
+      url: "https://cafe.example/games",
+      scraperRules: [{ element: "li" }],
+      pagination: { param: "offset", start: 0, step: 2 },
+    });
+    await addGame("Catan", 13);
+    await addGame("Azul", 230802);
+    await addGame("Splendor", 148228);
+    const web = fakeWeb(
+      webPage("https://cafe.example/games?offset=0", `<li>Catan</li><li>Azul</li>`),
+      webPage("https://cafe.example/games?offset=2", `<li>Splendor</li>`),
+      webPage("https://cafe.example/games?offset=4", `<p>No games</p>`),
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 3 });
+    expect(await gamesIn("cafe")).toEqual(["Azul", "Catan", "Splendor"]);
+  });
 });
 
 describe("importing a Tabletop.Events library", () => {
