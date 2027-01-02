@@ -17,12 +17,14 @@ This skill does not repeat the rules of the `add-collection` skill. Read `.claud
 - The environment rules of `add-collection` apply: run scripts from `server/`, use the absolute path of `.env.production` in the main checkout, and never print its values.
 - Keep all research files (candidate lists, subagent results, proposals, previews) in your scratchpad directory, not in the repo. They can name individuals.
 - Never commit a collection list. Git ignores `server/collections.*.json`.
+- Read `.claude/skills/add-collection/references/tracker-sheet.md`. The tracker sheet is the durable record of the research. Scratchpad files are not.
 
 ## Step 1: Get the candidates
 
 1. Read the source. Get each place that matches the user's filter (for example, a country or a region). For each place, record the name, the city, the link that the source gives, and whether it is a cafe or a convention (Step 3 of `add-collection` defines `kind`).
 2. Run `list-collections.ts`. Mark each candidate that is already in Where to Play: the same website, a similar name, or the same source. Also mark a place that another collection's source already covers. For example, a sheet for a group of cafes can have one column for each location.
-3. Show the user the number of candidates, and the number that are already in Where to Play.
+3. Read the tracker sheet. Mark each candidate that has a row in "Not added", and use the earlier result. Do not research a place with the status "Closed" again. For each other marked place, start from the "Next step" of its row, and check only what can have changed.
+4. Show the user the number of candidates, the number that are already in Where to Play, and the number that have a row in "Not added".
 
 ## Step 2: Research each candidate
 
@@ -74,7 +76,20 @@ Show one table. Put each candidate in one group:
 | Already in Where to Play | Give the slug |
 | Not a cafe or a convention | For example, a game store with no play area |
 
-List the leads with their group too. Then ask the user which places to add. Do not write to production before the user chooses.
+List the leads with their group too.
+
+Then record the results in the tracker sheet. Record each candidate and lead that is not in the "Strong collection" or "Already in Where to Play" group. Also record a place that another collection's source covers. The user does not need to approve a write to the sheet.
+
+| Group or case | "Status" in the sheet |
+|---|---|
+| Weak collection | List weak or old |
+| A list that no source kind can read | List not usable |
+| Open, no public list | Open with no list, or Not open yet |
+| Closed or probably closed | Closed, Probably closed, or Unclear if open |
+| Covered by another collection's source | Covered elsewhere |
+| Not a cafe or a convention | Not a game cafe |
+
+Then ask the user which places to add. Do not write to production before the user chooses. After the user chooses, record each "Strong collection" or "Weak collection" place that the user declines, with the user's reason. For a declined "Strong collection" place, use the status "List not usable".
 
 ## Step 5: Propose the collections
 
@@ -97,6 +112,7 @@ After the user approves:
 3. Run one dry run for all the collections: `import-collections.ts --collection <slug> --collection <slug> ... --dry-run`. Check that each outcome is `imported`, and that each source game count is the same as in the preview. A large batch can take more than 10 minutes, so run it in the background.
 4. Run the same import without `--dry-run`, in the background. Show the user the summary table.
 5. If any collection has "Tag failures" or "Tags pending" more than 0, run `sync-bgg-tags.ts --collection <slug>` for it (Step 8 of `add-collection`).
+6. Move each imported place to "Added" in the tracker sheet. Do this now, so the sheet is correct if the work stops before Step 8.
 
 ## Step 7: Review the unmatched names once
 
@@ -108,9 +124,15 @@ After the review, run `import-collections.ts` again for the collections that got
 
 ## Step 8: Final report
 
+First, finish the tracker sheet:
+
+- Make sure that each place that you did not add has a row in "Not added".
+- Set the row of the source in "To research" to `Done`. Add each part of the source that you did not research as a new row.
+
 End with:
 
 1. A table of the added collections: the name, the location, the source, and the number of games in the collection now.
 2. The tag status, and the number of names that are still pending.
 3. Each candidate that you did not add, with the reason, grouped as in Step 4.
 4. The collections that were already in Where to Play.
+5. A link to the tracker sheet.

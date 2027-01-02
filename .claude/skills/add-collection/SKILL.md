@@ -35,6 +35,8 @@ If the same library also serves other locations of the franchise, find each of t
 
 Run `list-collections.ts`. Look for a collection with the same website, a similar name, the same BGG tag, or the same source (for example, the same BGG username). If one exists, stop and tell the user. `upsert-collections.ts` overwrites a row that has the same slug, so a duplicate slug replaces a collection without a warning.
 
+Also look for the place in the tracker sheet (`references/tracker-sheet.md`). A row in "Not added" tells why the place was not added, and what was tried. If the user asks to add a place that has a row, continue, and use the facts in the row.
+
 ## Step 3: Find the metadata on the website
 
 Read the website: the home page, the "About" and "Contact" pages, and the footer. Find:
@@ -114,6 +116,8 @@ Show the user:
 
 Then wait for the user to approve the proposal or change it. The next steps write to production and to BGG.
 
+If you do not add the collection (the source cannot be used, the place is closed, or the user decides against it), record it in the "Not added" tab of the tracker sheet, with the reason and the next step. Do this at whichever step you stop. Do not record a private (`individual`) collection.
+
 ## Step 7: Add and import the collection
 
 After the user approves:
@@ -136,11 +140,15 @@ If the import reported unmatched names, use the `unmatched-name-review` skill. T
 
 When the review matches names to games, run `import-collections.ts --collection <slug>` again. Then the matched games join the collection now, and not at the next weekly import.
 
+With or without unmatched names, update the tracker sheet after the import: add the collection to "Added", and remove it from "Not added". Record a known problem, for example an old or partial list. Skip this for a private (`individual`) collection.
+
+When the `research-collections` skill uses this skill for a batch, do not update the sheet for each place. That skill updates it.
+
 End with a short report: the collection, the number of games in it, the tag status (if the collection has a tag), and the number of names that are still pending.
 
 ## When no source kind fits
 
-Do not add the collection. Propose a plan for a PR, and wait for the user to approve it.
+Do not add the collection. Record it in the "Not added" tab of the tracker sheet, with the reason and the next step (see Step 6). Propose a plan for a PR, and wait for the user to approve it.
 
 A new source must be general. It must be possible, in theory, to use it for another collection. So:
 
