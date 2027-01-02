@@ -488,7 +488,8 @@ function searchQueries(name: string) {
     .replace(/\s+/g, " ")
     .trim();
   const queries = [
-    { query: name, type: "boardgame" },
+    // BGG's exact search finds only the straight apostrophe.
+    { query: name.replace(/[‘’´]/g, "'"), type: "boardgame" },
     { query: cleanName, type: "boardgame" },
   ];
   if (cleanName.includes("expansion")) {
