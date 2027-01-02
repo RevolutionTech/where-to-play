@@ -17,6 +17,8 @@ Tabletop Library is one collection, and its catalogue software is its own. A sou
   - `bggIdPath` (optional): the path to the BGG ID in each item.
   - `where` (optional): conditions that each item must pass, such as `{ "path": "copies_in_library", "greaterThan": 0 }`. A `{ "path": "flags", "notContains": "Missing" }` condition leaves out an item when the text or array at the path contains the value.
   - `form` (optional): fields to send as a form body in a POST, for an API that returns the list only to a form. Snakes & Lattes needs this: a GET returns the games of all its locations, with no field that tells the location, and a POST with the location's form fields returns the games of one location.
+  - `jsonBody` (optional): a value to send as a JSON body in a POST. A config has `form` or `jsonBody`, not both. See [0031](0031-json-api-token-request.md).
+  - `tokenRequest` (optional): a request that gets a public token before the list, and the header that sends the token. See [0031](0031-json-api-token-request.md).
   - `pagination` (optional): `{ "param": "page", "start": 0 }`. The source requests the URL with the query parameter `param` set to `start`, then `start + 1`, and so on. It stops at the first page with no items. It waits 1 second between requests. It fails after 500 pages, so an API that ignores the parameter cannot loop forever. The WordPress table plugin Tablesome needed this: its API gives 10 items for each page.
 - **A path is a dot-separated list of object keys**, for example `shelf.code`. Paths have no array indexes or wildcards.
 - **A BGG ID is a positive integer, a string that holds one, or a link to the game's BGG page.** Any other value means the game has no BGG ID. Sources use 0, null, or a blank string for this.
@@ -41,7 +43,7 @@ The condition leaves out games that the site catalogues but does not lend, such 
 The source does not support these features yet. Add each one as an optional config field when a source needs it, so existing configs keep working:
 
 - **Other forms of pagination.** `pagination` counts pages with a query parameter. Tabletop.Events gives a total page count in the body, and Cardboard Connect gives a total item count. The source does not read these counts. It can read a page count from a response header. See [0029](0029-wordpress-rest-api.md).
-- **Request headers.** Cardboard Connect needs a custom header.
+- **Fixed request headers.** Cardboard Connect needs a custom header. The only header that a config can set holds a token from `tokenRequest`. See [0031](0031-json-api-token-request.md).
 - **Errors in the body.** Cardboard Connect reports errors in a 200 response. `json_api` checks only the HTTP status.
 - **Other conditions.** `where` supports only `greaterThan`, `notContains`, and `some`. See [0029](0029-wordpress-rest-api.md).
 

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { BggClient } from "../bgg/client";
@@ -1157,6 +1158,115 @@ describe("importing a JSON API", () => {
 
     expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 1 });
     expect(await gamesIn("library")).toEqual(["Azul"]);
+  });
+
+  it("gets a token, and sends it with a POST of the JSON body", async () => {
+    const jsonBody = { dataCollectionId: "Catalogue", query: { paging: { limit: 1000 } } };
+    await addCollection("library", "json_api", {
+      url: "https://data.example/items/query",
+      tokenRequest: {
+        url: "https://cafe.example/access-tokens",
+        tokenPath: "apps.app-1.instance",
+        header: "authorization",
+      },
+      jsonBody,
+      itemsPath: "dataItems",
+      namePath: "data.title",
+      bggIdPath: "data.bggId",
+    });
+    await addGame("Catan", 13);
+    const web = fakeWeb(
+      (url) =>
+        url.href === "https://cafe.example/access-tokens"
+          ? Response.json({ apps: { "app-1": { instance: "visitor-token" } } })
+          : undefined,
+      (url, init) => {
+        const headers = new Headers(init.headers);
+        return url.href === "https://data.example/items/query" &&
+          init.method === "POST" &&
+          headers.get("authorization") === "visitor-token" &&
+          headers.get("content-type") === "application/json" &&
+          isDeepStrictEqual(JSON.parse(String(init.body)), jsonBody)
+          ? Response.json({ dataItems: [{ data: { title: "Settlers", bggId: "13" } }] })
+          : undefined;
+      },
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 1 });
+    expect(await gamesIn("library")).toEqual(["Catan"]);
+  });
+
+  it("sends the token with every page, and gets it only once", async () => {
+    await addCollection("library", "json_api", {
+      url: "https://data.example/games",
+      tokenRequest: {
+        url: "https://cafe.example/access-tokens",
+        tokenPath: "token",
+        header: "authorization",
+      },
+      namePath: "title",
+      pagination: { param: "page", start: 1 },
+    });
+    await addGame("Catan", 13);
+    await addGame("Root", 237182);
+    const pages: Record<string, { title: string }[]> = {
+      "1": [{ title: "Catan" }],
+      "2": [{ title: "Root" }],
+      "3": [],
+    };
+    const web = fakeWeb(
+      (url) =>
+        url.href === "https://cafe.example/access-tokens"
+          ? Response.json({ token: "visitor-token" })
+          : undefined,
+      (url, init) =>
+        url.hostname === "data.example" &&
+        new Headers(init.headers).get("authorization") === "visitor-token"
+          ? Response.json(pages[url.searchParams.get("page") ?? ""])
+          : undefined,
+      bggLogin,
+      bggAddTag,
+    );
+
+    await importWith(web);
+
+    expect(await gamesIn("library")).toEqual(["Catan", "Root"]);
+    expect(web.requests.filter((request) => request.url.hostname === "cafe.example")).toHaveLength(
+      1,
+    );
+  });
+
+  it("fails, and keeps the collection's games, when the token response has no token", async () => {
+    const collection = await addCollection("library", "json_api", {
+      url: "https://data.example/games",
+      tokenRequest: {
+        url: "https://cafe.example/access-tokens",
+        tokenPath: "apps.app-1.instance",
+        header: "authorization",
+      },
+      namePath: "title",
+    });
+    const game = await addGame("Catan", 13);
+    await db
+      .insert(collectionGames)
+      .values({ collectionId: collection.id, bggId: game.bggId, bggTaggedAt: new Date() });
+    const web = fakeWeb((url) =>
+      url.href === "https://cafe.example/access-tokens"
+        ? Response.json({ apps: { "app-2": { instance: "other-token" } } })
+        : undefined,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: 'The token response has no token at "apps.app-1.instance".',
+    });
+    expect(await gamesIn("library")).toEqual(["Catan"]);
   });
 
   it("fails, and keeps the collection's games, when the items path has no array", async () => {

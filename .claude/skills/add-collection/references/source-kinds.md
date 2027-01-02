@@ -140,13 +140,41 @@ See `docs/decisions/0008-json-api-source.md`.
 - Use `where` to leave out items that the location does not have for play, for example games that it only sells, or games that it sold or lost. Look for a field such as a copy count or a status. Keep games that are archived, in storage, or checked out: the location still owns them, and a player can ask for them.
 - A `greaterThan` condition keeps an item only when its value is a larger number. A `notContains` condition, such as `{ "path": "flags", "notContains": "Missing" }`, leaves out an item when its text or array contains the value. It keeps an item with no value.
 - A `some` condition, such as `{ "path": "acf.shelves", "some": { "path": "shelf.branch", "equals": "North" } }`, keeps an item when the array at `path` has an element with exactly this value at the inner path. It leaves out an item when the value is not an array. Use it when one API has the games of more than one location.
-- Use `form` when the API returns the list only to a POST with form fields, for example `{ "post": "location_id=1&search=" }`. Copy the fields from the request in the browser's network requests. With `form`, the source sends a POST; without it, a GET.
+- Use `form` when the API returns the list only to a POST with form fields, for example `{ "post": "location_id=1&search=" }`. Copy the fields from the request in the browser's network requests. With `form`, the source sends a POST.
+- Use `jsonBody` when the API takes a POST with a JSON body, for example `{ "query": { "paging": { "limit": 1000 } } }`. The source sends it with `content-type: application/json`. Use `form` or `jsonBody`, not both. With neither, the source sends a GET.
+- Use `tokenRequest` when the API needs a token that the site gives to each visitor, for example `{ "url": "https://cafe.example/token", "tokenPath": "access.token", "header": "authorization" }`. The source sends a GET to `url`, reads the text at `tokenPath`, and sends it in `header` on each request for the list. It gets a new token for each import. Use it only for a public token. Never put a token or another secret in the config, because other apps can read it. See `docs/decisions/0031-json-api-token-request.md`.
 - `bggIdPath` can hold a BGG ID or a link to the game on BoardGameGeek.
 - Use `pagination` when the API returns a few items for each request and takes a page number in the query string, for example `{ "param": "page", "start": 0 }`. The source requests the URL with `param` set to `start`, then `start + 1`, and so on. It stops at the first page with no items. It waits 1 second between requests. It fails after 500 pages. Set `start` to the first page number that the API accepts (0 or 1). `url` can have other query parameters. The source keeps them.
 - Set `totalPagesHeader` in `pagination` when the API gives the number of pages in a response header, and answers an error for a page after the last one. The source then stops after the last page. It fails when the header is missing.
 - Use `"nameFormat": "html"` when the names are HTML text, for example `Tic &#038; Toe`.
 - A site with `/wp-json/` in its network requests or page links uses WordPress. Its lists are at `/wp-json/wp/v2/<type>`, and `/wp-json/wp/v2/types` shows the types. Use `per_page=100` (the maximum), `orderby=id&order=asc`, and `_fields` to get only the fields that you need. The config usually has `"namePath": "title.rendered"`, `"nameFormat": "html"`, and `"pagination": { "param": "page", "start": 1, "totalPagesHeader": "X-WP-TotalPages" }`. See `docs/decisions/0029-wordpress-rest-api.md`.
-- Without `pagination`, the source makes one request. It has no request headers, and no conditions other than `greaterThan`, `notContains`, and `some`. If the API needs one of these, see "When no source kind fits" in `SKILL.md`. Before you decide that the API has pages, try parameters that return everything, for example `?per_page=1000`, `?limit=10000`, or `?all=1`.
+- Without `pagination`, the source makes one request. It has no fixed request headers, and no conditions other than `greaterThan`, `notContains`, and `some`. If the API needs one of these, see "When no source kind fits" in `SKILL.md`. Before you decide that the API has pages, try parameters that return everything, for example `?per_page=1000`, `?limit=10000`, or `?all=1`.
+
+### Wix
+
+A Wix site can keep its game list in a data collection.
+
+- To recognize it, read the network requests of the page. A request to `https://www.wixapis.com/wix-data/v2/items/query` gets the list. Its JSON body has the `dataCollectionId`.
+- The request needs a visitor token in the `authorization` header. `https://<site>/_api/v1/access-tokens` gives the tokens, and lists the apps of the site by their `appDefId`. The token is at `apps.<appDefId>.instance`. Use the app whose token gets the list.
+- Use a `limit` of 1000, the maximum for one request, and sort by `_id`. The source cannot read the next 1000 items, and it gives no error. Make sure that the list has fewer than 1000 items.
+
+```json
+{
+  "url": "https://www.wixapis.com/wix-data/v2/items/query",
+  "tokenRequest": {
+    "url": "https://www.boardgamegaia.pt/_api/v1/access-tokens",
+    "tokenPath": "apps.017cce79-a135-40cb-bb57-796f5d375e6b.instance",
+    "header": "authorization"
+  },
+  "jsonBody": {
+    "dataCollectionId": "CatalogoCompletoPublicoBGG",
+    "query": { "sort": [{ "fieldName": "_id", "order": "ASC" }], "paging": { "limit": 1000, "offset": 0 } }
+  },
+  "itemsPath": "dataItems",
+  "namePath": "data.title",
+  "bggIdPath": "data.bggId"
+}
+```
 
 ## graphql
 

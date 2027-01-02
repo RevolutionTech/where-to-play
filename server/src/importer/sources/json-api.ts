@@ -1,8 +1,8 @@
 import * as cheerio from "cheerio";
 import type { SourceConfigByKind } from "../../db/schema";
-import { ensureOk, type Fetch, type Sleep } from "../../http";
+import { ensureOk, type Fetch, redactUrl, type Sleep } from "../../http";
 import type { SourceGame } from "./index";
-import { itemsAt, MAX_PAGES, PAGE_GAP_MS, toSourceGames } from "./json-items";
+import { itemsAt, MAX_PAGES, PAGE_GAP_MS, toSourceGames, valueAt } from "./json-items";
 
 /** Reads one JSON response, or all pages of a paged API. See docs/decisions/0008-json-api-source.md. */
 export async function fetchJsonApi(
@@ -13,17 +13,23 @@ export async function fetchJsonApi(
     bggIdPath,
     where,
     form,
+    jsonBody,
+    tokenRequest,
     pagination,
     nameFormat,
   }: SourceConfigByKind["json_api"],
   { fetch, sleep }: { fetch: Fetch; sleep: Sleep },
 ): Promise<SourceGame[]> {
-  const request = form ? { method: "POST", body: new URLSearchParams(form) } : {};
+  const headers: Record<string, string> = {};
+  if (jsonBody) headers["content-type"] = "application/json";
+  if (tokenRequest) headers[tokenRequest.header] = await fetchToken(tokenRequest, fetch);
+  const requestBody = jsonBody ? JSON.stringify(jsonBody) : form && new URLSearchParams(form);
+  const request = { headers, ...(requestBody && { method: "POST", body: requestBody }) };
 
   async function fetchPage(pageUrl: string) {
     const response = await ensureOk(await fetch(pageUrl, request));
-    const body: unknown = await response.json();
-    return { items: itemsAt(body, itemsPath), headers: response.headers };
+    const responseBody: unknown = await response.json();
+    return { items: itemsAt(responseBody, itemsPath), headers: response.headers };
   }
 
   const items: unknown[] = [];
@@ -52,6 +58,22 @@ export async function fetchJsonApi(
   const sourceGames = toSourceGames(items, { namePath, bggIdPath, where });
   if (nameFormat !== "html") return sourceGames;
   return sourceGames.map((game) => ({ ...game, name: htmlToText(game.name) }));
+}
+
+// The errors here leave out the response body, because it can hold a token and the import logs are public.
+async function fetchToken({ url, tokenPath }: { url: string; tokenPath: string }, fetch: Fetch) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`${response.status} ${response.statusText} from ${redactUrl(url)}`);
+  }
+  // A parse error quotes the body, so it must not reach the caller.
+  const body: unknown = await response.json().catch(() => undefined);
+  const token = valueAt(body, tokenPath);
+  // fetch quotes a header value that it refuses, so refuse such a token first.
+  if (typeof token !== "string" || !token.trim() || /[^\x20-\x7e]/.test(token)) {
+    throw new Error(`The token response has no token at "${tokenPath}".`);
+  }
+  return token;
 }
 
 // A missing count fails the import, because a guess could read only a part of the list.

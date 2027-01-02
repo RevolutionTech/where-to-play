@@ -384,14 +384,20 @@ export type SourceConfigByKind = {
     namePath: string;
     bggIdPath?: string;
     where?: JsonCondition[];
-    // Sends a POST with these fields as a form body, for APIs that return the list only to a form.
-    form?: Record<string, string>;
     // Reads a paged API: requests the URL with this query parameter set to start, start + 1, and so on, until a page has no items.
     // totalPagesHeader names the response header that holds the number of pages. The source then requests no page after the last one.
     pagination?: { param: string; start: number; totalPagesHeader?: string };
     // The names are HTML text, so the source removes the markup and decodes the character references.
     nameFormat?: "html";
-  };
+    // For an API that needs a token that the site gives to each visitor. Before the list, the source gets url, and sends the
+    // string at tokenPath in the request header that header names. The token can expire, so the config cannot hold it.
+    tokenRequest?: { url: string; tokenPath: string; header: string };
+  } & (
+    | // Sends a POST with these fields as a form body, for APIs that return the list only to a form.
+    { form?: Record<string, string>; jsonBody?: never }
+    // Sends a POST with this value as a JSON body.
+    | { form?: never; jsonBody?: Record<string, unknown> }
+  );
   // A public Notion link to a database view, with ?v=<view id>. A notion.site link or an /ebd/ embed link both work.
   notion_database: { url: string };
   // A JSON list that a site bundles into one of its scripts. url is the page, because script names change at each site build. Paths are as for json_api.
