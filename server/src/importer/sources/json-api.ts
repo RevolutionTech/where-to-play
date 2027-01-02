@@ -29,7 +29,11 @@ export async function fetchJsonApi(
   async function fetchPage(pageUrl: string) {
     const response = await ensureOk(await fetch(pageUrl, request));
     const responseBody: unknown = await response.json();
-    return { items: itemsAt(responseBody, itemsPath), headers: response.headers };
+    return {
+      items: itemsAt(responseBody, itemsPath),
+      body: responseBody,
+      headers: response.headers,
+    };
   }
 
   const items: unknown[] = [];
@@ -49,9 +53,21 @@ export async function fetchJsonApi(
       const totalPages = pagination.totalPagesHeader
         ? wholeNumberHeader(page.headers, pagination.totalPagesHeader)
         : undefined;
-      if (page.items.length === 0) break;
+      const totalItems = pagination.totalItemsPath
+        ? wholeNumberAt(page.body, pagination.totalItemsPath)
+        : undefined;
+      if (page.items.length === 0) {
+        // A stop here would import only a part of the list.
+        if (totalItems !== undefined && items.length < totalItems) {
+          throw new Error(
+            `The API gave an empty page after ${items.length} items, but "${pagination.totalItemsPath}" is ${totalItems}.`,
+          );
+        }
+        break;
+      }
       items.push(...page.items);
       if (totalPages !== undefined && pageCount + 1 >= totalPages) break;
+      if (totalItems !== undefined && items.length >= totalItems) break;
     }
   }
 
@@ -85,6 +101,16 @@ function wholeNumberHeader(headers: Headers, headerName: string) {
     );
   }
   return Number(value);
+}
+
+function wholeNumberAt(body: unknown, path: string) {
+  const value = valueAt(body, path);
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new Error(
+      `The response must hold a whole number at "${path}", but it ${value === undefined ? "is missing" : `is ${JSON.stringify(value)}`}.`,
+    );
+  }
+  return value;
 }
 
 function htmlToText(html: string) {

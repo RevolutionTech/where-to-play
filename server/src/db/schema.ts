@@ -385,8 +385,12 @@ export type SourceConfigByKind = {
     bggIdPath?: string;
     where?: JsonCondition[];
     // Reads a paged API: requests the URL with this query parameter set to start, start + 1, and so on, until a page has no items.
-    // totalPagesHeader names the response header that holds the number of pages. The source then requests no page after the last one.
-    pagination?: { param: string; start: number; totalPagesHeader?: string };
+    // totalPagesHeader names the response header that holds the number of pages. totalItemsPath is the path to the number of
+    // items in the body of each page. With one of these, the source requests no page after the last one.
+    pagination?: { param: string; start: number } & (
+      | { totalPagesHeader?: string; totalItemsPath?: never }
+      | { totalPagesHeader?: never; totalItemsPath?: string }
+    );
     // The names are HTML text, so the source removes the markup and decodes the character references.
     nameFormat?: "html";
     // For an API that needs a token that the site gives to each visitor. Before the list, the source gets url, and sends the

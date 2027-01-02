@@ -1467,6 +1467,123 @@ describe("importing a JSON API", () => {
     expect(await gamesIn("library")).toEqual(["Azul"]);
   });
 
+  it("requests no page after the page that reaches the total number of items", async () => {
+    await addCollection("library", "json_api", {
+      url: "https://library.example/api/games",
+      itemsPath: "results",
+      namePath: "title",
+      pagination: { param: "page", start: 1, totalItemsPath: "meta.count" },
+    });
+    await addGame("Azul", 230802);
+    await addGame("Catan", 13);
+    await addGame("Root", 237182);
+    const pages: Record<string, unknown[]> = {
+      "1": [{ title: "Azul" }, { title: "Catan" }],
+      "2": [{ title: "Root" }],
+    };
+    const web = fakeWeb(
+      (url) => {
+        if (url.pathname !== "/api/games") return undefined;
+        const results = pages[url.searchParams.get("page") ?? ""];
+        return results
+          ? Response.json({ meta: { count: 3 }, results })
+          : new Response("Invalid page", { status: 404 });
+      },
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 3 });
+    expect(await gamesIn("library")).toEqual(["Azul", "Catan", "Root"]);
+  });
+
+  it("counts the items that a where condition leaves out in the total number of items", async () => {
+    await addCollection("library", "json_api", {
+      url: "https://library.example/api/games",
+      itemsPath: "results",
+      namePath: "title",
+      where: [{ path: "copies", greaterThan: 0 }],
+      pagination: { param: "page", start: 1, totalItemsPath: "count" },
+    });
+    await addGame("Azul", 230802);
+    const web = fakeWeb(
+      (url) => {
+        if (url.pathname !== "/api/games") return undefined;
+        return url.searchParams.get("page") === "1"
+          ? Response.json({
+              count: 2,
+              results: [
+                { title: "Azul", copies: 1 },
+                { title: "Catan", copies: 0 },
+              ],
+            })
+          : new Response("Invalid page", { status: 404 });
+      },
+      bggLogin,
+      bggAddTag,
+    );
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({ outcome: "imported", sourceGameCount: 1 });
+    expect(await gamesIn("library")).toEqual(["Azul"]);
+  });
+
+  it("fails, and keeps the collection's games, when the total number of items is missing", async () => {
+    const collection = await addCollection("library", "json_api", {
+      url: "https://library.example/api/games",
+      itemsPath: "results",
+      namePath: "title",
+      pagination: { param: "page", start: 1, totalItemsPath: "count" },
+    });
+    const azul = await addGame("Azul", 230802);
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
+    await addGame("Catan", 13);
+    const web = fakeWeb((url) => {
+      if (url.pathname !== "/api/games") return undefined;
+      return Response.json({
+        results: url.searchParams.get("page") === "1" ? [{ title: "Catan" }] : [],
+      });
+    });
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringContaining('"count"'),
+    });
+    expect(await gamesIn("library")).toEqual(["Azul"]);
+  });
+
+  it("fails, and keeps the collection's games, when a page is empty before the total number of items", async () => {
+    const collection = await addCollection("library", "json_api", {
+      url: "https://library.example/api/games",
+      itemsPath: "results",
+      namePath: "title",
+      pagination: { param: "page", start: 1, totalItemsPath: "count" },
+    });
+    const azul = await addGame("Azul", 230802);
+    await db.insert(collectionGames).values({ collectionId: collection.id, bggId: azul.bggId });
+    await addGame("Catan", 13);
+    const web = fakeWeb((url) => {
+      if (url.pathname !== "/api/games") return undefined;
+      return Response.json({
+        count: 2,
+        results: url.searchParams.get("page") === "1" ? [{ title: "Catan" }] : [],
+      });
+    });
+
+    const [report] = await importWith(web);
+
+    expect(report).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringContaining("empty page"),
+    });
+    expect(await gamesIn("library")).toEqual(["Azul"]);
+  });
+
   it("removes the HTML encoding from names that are HTML text", async () => {
     await addCollection("library", "json_api", {
       url: "https://library.example/api/games",
