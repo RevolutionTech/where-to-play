@@ -400,13 +400,16 @@ export type SourceConfigByKind = {
   pdf: { url: string; fontSize?: { min: number; max: number } };
   tabletop_events: { username: string; libraryId: string };
   // nextPageRule selects the link to the next page of a list that has more than one page.
+  // pagination is for such a list with no such link. It requests the URL with this query parameter set to start, start + 1, and so on, until a page has no games.
   // removeRule removes the elements that it selects inside each game element, before the source reads the name. For example, it removes a shelf code in a child <strong>.
   web_page: {
     url: string;
     scraperRules: ScraperRule[];
-    nextPageRule?: ScraperRule;
     removeRule?: ScraperRule;
-  };
+  } & (
+    | { nextPageRule?: ScraperRule; pagination?: never }
+    | { nextPageRule?: never; pagination: { param: string; start: number } }
+  );
 };
 
 export type SourceConfig = SourceConfigByKind[keyof SourceConfigByKind];

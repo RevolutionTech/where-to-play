@@ -16,7 +16,7 @@ How to recognize each source kind, and how to find the values of its `sourceConf
 | `graphql` | A page that loads the list with POST requests to a GraphQL API (`graphql` or `graphql.json` in the address) | Only with `bggIdPath` |
 | `notion_database` | A `notion.site` page, or an `/ebd/` iframe; requests to `/api/v3/queryCollection` | No |
 | `pdf` | A link to a `.pdf` file whose text you can select, with one game name on each line | No |
-| `web_page` | A page (or a list of pages with "next" links) whose HTML from `curl` has the game names in it | No |
+| `web_page` | A page (or a list of pages with "next" links or page numbers) whose HTML from `curl` has the game names in it | No |
 
 ## bgg_collection
 
@@ -188,7 +188,8 @@ See `docs/decisions/0019-graphql-source.md`.
 - `element` accepts any CSS selector, including pseudo-classes such as `:not()` and `:has()`, for example `p:has(> strong)` or `li:not(.sold-out)`.
 - Prefer attributes that describe the content (`role`, `aria-label`, semantic class names) to generated class names (`css-1x2y3z`), which change when the site is built again.
 - If the element with the name also holds extra text in a child element (a shelf code, a price), set `removeRule` to a scraper rule that selects that child, for example `{ "element": "strong" }`. The source removes the matches before it reads the name. See `docs/decisions/0017-web-page-remove-rule.md`.
-- If the list has more than one page, add a `nextPageRule` that selects the link to the next page, for example `{ "element": "a", "attributes": { "rel": "next" } }`. The source follows that link, with 1 second between pages, until a page has none. A list whose pages have no "next" link (only page numbers, or "load more" with JavaScript) does not fit as it is.
+- If the list has more than one page, add a `nextPageRule` that selects the link to the next page, for example `{ "element": "a", "attributes": { "rel": "next" } }`. The source follows that link, with 1 second between pages, until a page has none. A list that loads more games only with JavaScript ("load more") does not fit as it is.
+- If the pages have no "next" link, but the URL takes a page number, use `pagination`, for example `{ "param": "page", "start": 1 }`. The source requests the URL with `param` set to `start`, then `start + 1`, and so on. It keeps the other query parameters of `url`. It stops at the first page on which `scraperRules` select no element. It waits 1 second between requests, and fails after 200 pages. Make sure that a page after the last one has no element that the rules select. Use `nextPageRule` or `pagination`, not both. See `docs/decisions/0030-web-page-page-numbers.md`.
 
 ## notion_database
 
